@@ -195,10 +195,10 @@ for i in range((ROSTER_END - ROSTER_START).days + 1):
         if is_leave:
             a = row("duty_assignments", assignment_id=aid, staff_id=uid, duty_date=d, duty_type="LEAVE", shift_id=None,
                     notes={21: "Family leave", 9: "Sick leave", 6: "Personal leave", 12: "School requirement"}.get(uid),
-                    assigned_by=3, created_at=assigned, updated_at=None, archived_at=None)
+                    assigned_by=3, is_automatic=0, created_at=assigned, updated_at=None, archived_at=None)
         else:
             a = row("duty_assignments", assignment_id=aid, staff_id=uid, duty_date=d, duty_type="WORK", shift_id=shift,
-                    notes=None, assigned_by=3 if uid != 4 else 2, created_at=assigned, updated_at=None, archived_at=None)
+                    notes=None, assigned_by=3 if uid != 4 else 2, is_automatic=0, created_at=assigned, updated_at=None, archived_at=None)
             for st in sts:
                 row("duty_assignment_stations", assignment_id=aid, station_id=st)
                 ON_DUTY[d][st].append(uid)

@@ -27,6 +27,7 @@ ACTOR_FKS = {
     ("inventory_batches", "created_by"), ("inventory_movements", "performed_by"), ("orders", "taken_by"), ("orders", "cancelled_by"),
     ("order_status_history", "changed_by"), ("payments", "received_by"), ("order_deliveries", "runner_id"),
     ("site_sections", "updated_by"), ("audit_logs", "user_id"), ("system_settings", "updated_by"),
+    ("schedule_days", "updated_by"),
 }
 
 # How each relationship reads from the parent (left) to the child (right).
@@ -52,7 +53,7 @@ VERBS = {
     ("duty_grades", "graded_by"): "graded", ("inventory_batches", "created_by"): "logged", ("inventory_movements", "performed_by"): "moved stock",
     ("orders", "taken_by"): "rang up", ("orders", "cancelled_by"): "cancelled", ("order_status_history", "changed_by"): "changed status",
     ("payments", "received_by"): "received", ("order_deliveries", "runner_id"): "delivered", ("site_sections", "updated_by"): "edited",
-    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed",
+    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed", ("schedule_days", "updated_by"): "switched",
 }
 
 MODULE_DESC = {
@@ -102,7 +103,7 @@ FULL_LAYOUT = dict(
     zones=dict(
         access=[["users", "roles"],
                 [dict(t="user_roles", y=60)]],
-        foundation=[[dict(t="scholar_batches", y=60), dict(t="shifts", y=360), dict(t="stations", y=540)],
+        foundation=[[dict(t="scholar_batches", y=60), dict(t="shifts", y=360), dict(t="stations", y=540), "schedule_days"],
                     [dict(t="scholars", align="user_id"), dict(t="duty_assignments", y=280)],
                     [dict(t="duty_grades", align="assignment_id"), dict(t="duty_assignment_stations", align="station_id")]],
         orders=[[dict(t="order_statuses", y=120)],

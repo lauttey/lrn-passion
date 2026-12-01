@@ -2,7 +2,7 @@
 
 Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Trainers (admins) grade shifts, build the home page, manage the menu and users, and read the analytics.
 
-This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 40 tables.
+This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 41 tables.
 
 ## Install with XAMPP
 
@@ -64,6 +64,8 @@ Orders take ready stock first (soonest expiry), then frozen pieces, and the orde
 ## Schedule and grades
 
 The café schedule shows the week with days as columns and staff as rows; each cell has the shift and the day's stations (a scholar can have several). **View my schedule** shows only your week, your grades and training progress. On **Schedule & grades** admins click an empty day to assign a shift and stations or mark leave, click a day to change it, and press **Rate** on a finished shift to give a 0–100 grade with remarks. Days on leave have no Rate button.
+
+**Automatic days.** Each day (today or later) has an **Automatic** tick box under its date. Ticked, the day is filled from everyone's last work day before it (days off and leave are skipped, up to two weeks back): the same shift, and each station moves one step along the rotation, in the order of the stations list (Barista bar → Cashier → Oven & bread → … → back to the first). If that leaves a station empty on a shift while another station has two or more people, the one who worked the empty station longest ago moves to it. Duties set by hand that day, people on leave, people taken off the day and graded shifts stay as they are; duties filled in this way show an **Auto** tag, and changing one by hand makes it a hand-set duty. When an earlier day changes, the Automatic days after it are planned again in order. Unticking a day keeps its duties for you to change. Past days can't be switched. The logic is `apply_auto_day()` in `includes/actions.php`; the ticked days are kept in `schedule_days`. On a database made before this feature, run `database/add-automatic-schedule.sql` once.
 
 ## Home page builder
 
@@ -150,7 +152,7 @@ lrn-passion/
 ├── uploads/               photos and videos uploaded by admins (only the demo ones are in Git)
 ├── connection/            config.php, db.php (SQL Server), mock_store.php (demo data), schema_map.php
 ├── data/                  mock-db.json; runtime/ holds the working copy
-├── database/              schema.sql, seed.sql
+├── database/              schema.sql, seed.sql, reset-small.sql, move-uploads-folder.sql, add-automatic-schedule.sql
 ├── docs/                  ERD and data dictionary
 └── tools/                 model.py → build.sh regenerates the SQL, ERD, dictionary and demo data
 ```

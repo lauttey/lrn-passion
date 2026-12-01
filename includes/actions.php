@@ -1062,7 +1062,8 @@ function save_duty(array $admin, array $in): array
         foreach ($tx->where('duty_assignments', ['staff_id' => $staffId, 'duty_date' => $date]) as $a) {
             $existing = $a;
         }
-        $fields = ['duty_type' => $type, 'shift_id' => $shift['shift_id'] ?? null, 'notes' => $notes, 'assigned_by' => $admin['user_id'], 'archived_at' => null];
+        // set by hand: an Automatic day leaves this person's duty as the admin made it
+        $fields = ['duty_type' => $type, 'shift_id' => $shift['shift_id'] ?? null, 'notes' => $notes, 'assigned_by' => $admin['user_id'], 'is_automatic' => 0, 'archived_at' => null];
         if ($existing) {
             if ($type === 'LEAVE' && $tx->find('duty_grades', ['assignment_id' => $existing['assignment_id']])) {
                 fail('This shift already has a grade, so it can\'t become a leave day.');
@@ -1072,26 +1073,21 @@ function save_duty(array $admin, array $in): array
         } else {
             $aid = (int) $tx->insert('duty_assignments', $fields + ['staff_id' => $staffId, 'duty_date' => $date, 'created_at' => now()])['assignment_id'];
         }
-        foreach ($stations as $sid) {
-            if ($tx->find('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid])) {
-                $tx->update('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid], ['archived_at' => null]);
-            } else {
-                $tx->insert('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid]);
-            }
-        }
-        $tx->update('duty_assignment_stations', fn ($l) => (int) $l['assignment_id'] === $aid && !in_array((int) $l['station_id'], $stations, true) && empty($l['archived_at']), ['archived_at' => now()]);
+        sync_duty_stations($tx, $aid, $stations);
         $who = user_name($staffId);
         $names = implode(' + ', array_map(fn ($s) => row_by('stations', 'station_id', $s)['station_name'], $stations));
         audit_tx($tx, $existing ? 'UPDATE' : 'CREATE', 'Schedule', 'duty_assignments', $aid,
             $type === 'LEAVE' ? "Marked {$who} on leave for " . fmt_date($date, 'D M j') : "Scheduled {$who} on " . fmt_date($date, 'D M j') . " ({$shift['shift_name']}: {$names})");
+        refresh_auto_days_after($tx, $admin, $date);
         return ['assignment_id' => $aid];
     });
 }
 
-/** Take a day off the schedule (archived, so the history stays). */
-function remove_duty(int $assignmentId): void
+/** Take a day off the schedule (archived, so the history stays). An Automatic day won't put the person back. */
+function remove_duty(int $assignmentId, ?array $admin = null): void
 {
-    Store::transaction(function (StoreTx $tx) use ($assignmentId) {
+    $admin ??= current_user();
+    Store::transaction(function (StoreTx $tx) use ($assignmentId, $admin) {
         $a = $tx->find('duty_assignments', ['assignment_id' => $assignmentId]);
         if (!$a || !empty($a['archived_at'])) {
             fail('That day was not found on the schedule.');
@@ -1099,8 +1095,215 @@ function remove_duty(int $assignmentId): void
         if ($tx->find('duty_grades', ['assignment_id' => $assignmentId])) {
             fail('This shift already has a grade, so it stays on the schedule.');
         }
-        $tx->update('duty_assignments', ['assignment_id' => $assignmentId], ['archived_at' => now()]);
+        $tx->update('duty_assignments', ['assignment_id' => $assignmentId], ['archived_at' => now(), 'is_automatic' => 0]);
         audit_tx($tx, 'ARCHIVE', 'Schedule', 'duty_assignments', $assignmentId, 'Took ' . user_name((int) $a['staff_id']) . ' off the schedule for ' . fmt_date($a['duty_date'], 'D M j'));
+        refresh_auto_days_after($tx, $admin, $a['duty_date']);
+    });
+}
+
+/** Make $stations the duty's stations: re-use or add the links, archive the ones no longer covered. */
+function sync_duty_stations(StoreTx $tx, int $aid, array $stations): void
+{
+    foreach ($stations as $sid) {
+        if ($tx->find('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid])) {
+            $tx->update('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid], ['archived_at' => null]);
+        } else {
+            $tx->insert('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid]);
+        }
+    }
+    $tx->update('duty_assignment_stations', fn ($l) => (int) $l['assignment_id'] === $aid && !in_array((int) $l['station_id'], $stations, true) && empty($l['archived_at']), ['archived_at' => now()]);
+}
+
+// ── Automatic days ──
+// An admin can switch a day to Automatic on Schedule & grades. Each staff member then continues from their
+// last work day before it (days off and leave are skipped, up to two weeks back):
+//   - same shift
+//   - each station moves one step along the rotation (the stations in their display order: Bar -> Cashier -> Oven -> Bar)
+//   - if that leaves a station empty on a shift while another station has two or more people, one of them moves
+//     to the empty station: the one who worked it longest ago
+// Duties set by hand on that day (and people taken off it, or on leave, or already graded) are left as they are.
+// When an earlier day changes, the Automatic days after it are planned again, in order.
+
+const AUTO_LOOKBACK_DAYS = 14;
+
+/** Plan and save one Automatic day. Returns what happened, for the message on screen. */
+function apply_auto_day(StoreTx $tx, array $admin, string $date): array
+{
+    $order = array_map(fn ($s) => (int) $s['station_id'], sort_by(live($tx->all('stations')), 'sort_order'));
+    $liveShifts = array_map(fn ($s) => (int) $s['shift_id'], live($tx->all('shifts')));
+    $staff = array_map(fn ($s) => (int) $s['user_id'], staff_members());
+    $graded = [];
+    foreach ($tx->all('duty_grades') as $g) {
+        $graded[(int) $g['assignment_id']] = true;
+    }
+    $links = [];
+    foreach ($tx->all('duty_assignment_stations') as $l) {
+        if (empty($l['archived_at'])) {
+            $links[(int) $l['assignment_id']][] = (int) $l['station_id'];
+        }
+    }
+    $by = [];   // staff => date => duty row (archived ones included: they record "taken off by an admin")
+    foreach ($tx->all('duty_assignments') as $a) {
+        $by[(int) $a['staff_id']][$a['duty_date']] = $a;
+    }
+    $lastAt = function (int $uid, int $station) use ($by, $links, $date): string {
+        $best = '';
+        foreach ($by[$uid] ?? [] as $d => $a) {
+            if ($d < $date && $d > $best && empty($a['archived_at']) && $a['duty_type'] === 'WORK' && in_array($station, $links[(int) $a['assignment_id']] ?? [], true)) {
+                $best = $d;
+            }
+        }
+        return $best;   // '' = never
+    };
+
+    $count = [];   // shift => station => people
+    $plan = [];    // staff => [shift, stations, existing row or null]
+    $summary = ['filled' => 0, 'kept' => 0, 'leave' => 0, 'no_history' => []];
+    foreach ($staff as $uid) {
+        $cur = $by[$uid][$date] ?? null;
+        if ($cur && (!(int) $cur['is_automatic'] || isset($graded[(int) $cur['assignment_id']]) || $cur['duty_type'] === 'LEAVE')) {
+            // set by hand (or taken off by an admin), on leave, or graded: leave it, but count who covers what
+            if (empty($cur['archived_at']) && $cur['duty_type'] === 'WORK') {
+                foreach ($links[(int) $cur['assignment_id']] ?? [] as $st) {
+                    $count[(int) $cur['shift_id']][$st] = ($count[(int) $cur['shift_id']][$st] ?? 0) + 1;
+                }
+                $summary['kept']++;
+            } elseif (empty($cur['archived_at']) && $cur['duty_type'] === 'LEAVE') {
+                $summary['leave']++;
+            }
+            continue;
+        }
+        $prev = null;
+        for ($k = 1; $k <= AUTO_LOOKBACK_DAYS && !$prev; $k++) {
+            $p = $by[$uid][date('Y-m-d', strtotime("$date -$k days"))] ?? null;
+            if ($p && empty($p['archived_at']) && $p['duty_type'] === 'WORK' && in_array((int) $p['shift_id'], $liveShifts, true)) {
+                $prev = $p;
+            }
+        }
+        $prevStations = $prev ? array_values(array_intersect($order, $links[(int) $prev['assignment_id']] ?? [])) : [];
+        if (!$prev || !$prevStations || !$order) {
+            $summary['no_history'][] = $uid;
+            if ($cur && empty($cur['archived_at'])) {
+                // an earlier Automatic plan put them here, but there is nothing to continue from any more
+                $tx->update('duty_assignments', ['assignment_id' => $cur['assignment_id']], ['archived_at' => now()]);
+            }
+            continue;
+        }
+        // next station in the rotation for each station they covered
+        $next = [];
+        foreach ($prevStations as $st) {
+            $next[] = $order[(array_search($st, $order, true) + 1) % count($order)];
+        }
+        $next = array_values(array_unique($next));
+        $shiftId = (int) $prev['shift_id'];
+        foreach ($next as $st) {
+            $count[$shiftId][$st] = ($count[$shiftId][$st] ?? 0) + 1;
+        }
+        $plan[$uid] = ['shift' => $shiftId, 'stations' => $next, 'cur' => $cur];
+    }
+
+    // keep every station covered on each shift when someone else is doubled up
+    foreach (array_unique(array_map(fn ($p) => $p['shift'], $plan)) as $shiftId) {
+        for ($guard = 0; $guard < count($order) * 2; $guard++) {
+            $empty = array_values(array_filter($order, fn ($st) => ($count[$shiftId][$st] ?? 0) === 0));
+            if (!$empty) {
+                break;
+            }
+            $target = $empty[0];
+            $pick = null;
+            foreach ($plan as $uid => $p) {
+                if ($p['shift'] !== $shiftId || in_array($target, $p['stations'], true)) {
+                    continue;
+                }
+                foreach ($p['stations'] as $st) {
+                    if (($count[$shiftId][$st] ?? 0) >= 2) {
+                        $when = $lastAt($uid, $target);
+                        if (!$pick || $when < $pick['when']) {
+                            $pick = ['uid' => $uid, 'from' => $st, 'when' => $when];
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!$pick) {
+                break;
+            }
+            $p = &$plan[$pick['uid']];
+            $p['stations'] = array_values(array_unique(array_map(fn ($st) => $st === $pick['from'] ? $target : $st, $p['stations'])));
+            unset($p);
+            $count[$shiftId][$pick['from']]--;
+            $count[$shiftId][$target] = ($count[$shiftId][$target] ?? 0) + 1;
+        }
+    }
+
+    // save
+    $lines = [];
+    $stationName = [];
+    foreach ($tx->all('stations') as $st) {
+        $stationName[(int) $st['station_id']] = $st['short_name'] ?: $st['station_name'];
+    }
+    foreach ($plan as $uid => $p) {
+        usort($p['stations'], fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
+        $fields = ['duty_type' => 'WORK', 'shift_id' => $p['shift'], 'notes' => null, 'assigned_by' => $admin['user_id'] ?? null, 'is_automatic' => 1, 'archived_at' => null];
+        if ($p['cur']) {
+            $tx->update('duty_assignments', ['assignment_id' => $p['cur']['assignment_id']], $fields + ['updated_at' => now()]);
+            $aid = (int) $p['cur']['assignment_id'];
+        } else {
+            $aid = (int) $tx->insert('duty_assignments', $fields + ['staff_id' => $uid, 'duty_date' => $date, 'created_at' => now()])['assignment_id'];
+        }
+        sync_duty_stations($tx, $aid, $p['stations']);
+        $summary['filled']++;
+        $lines[] = user_name($uid) . ': ' . implode(' + ', array_map(fn ($st) => $stationName[$st] ?? $st, $p['stations']));
+    }
+    if ($plan) {
+        audit_tx($tx, 'UPDATE', 'Schedule', 'schedule_days', $date, 'Automatic schedule for ' . fmt_date($date, 'D M j') . ': ' . implode('; ', $lines), null, null, $admin['user_id'] ?? null);
+    }
+    return $summary;
+}
+
+/** Plan again every Automatic day after $date (from today on), in order, so each one follows the day before it. */
+function refresh_auto_days_after(StoreTx $tx, ?array $admin, string $date): void
+{
+    $from = max($date, date('Y-m-d', strtotime(today() . ' -1 day')));
+    $days = [];
+    foreach ($tx->all('schedule_days') as $d) {
+        if ((int) $d['is_automatic'] && $d['duty_date'] > $from && $d['duty_date'] <= date('Y-m-d', strtotime("$date +60 days"))) {
+            $days[] = $d['duty_date'];
+        }
+    }
+    sort($days);
+    foreach ($days as $d) {
+        apply_auto_day($tx, $admin ?? [], $d);
+    }
+}
+
+/** Switch a day's Automatic option on (plan it now) or off (its duties stay, as if set by hand). */
+function set_auto_day(array $admin, string $date, bool $on): array
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) {
+        fail('Choose a day.');
+    }
+    if ($date < today()) {
+        fail('Past days stay as they were.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($admin, $date, $on) {
+        $row = $tx->find('schedule_days', ['duty_date' => $date]);
+        if ($row) {
+            $tx->update('schedule_days', ['duty_date' => $date], ['is_automatic' => $on ? 1 : 0, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+        } else {
+            $tx->insert('schedule_days', ['duty_date' => $date, 'is_automatic' => $on ? 1 : 0, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+        }
+        $summary = ['filled' => 0, 'kept' => 0, 'leave' => 0, 'no_history' => []];
+        if ($on) {
+            $summary = apply_auto_day($tx, $admin, $date);
+        } else {
+            // the duties already there stay on the schedule and become the admin's to change
+            $tx->update('duty_assignments', fn ($a) => $a['duty_date'] === $date && (int) $a['is_automatic'] === 1, ['is_automatic' => 0]);
+            audit_tx($tx, 'UPDATE', 'Schedule', 'schedule_days', $date, 'Switched off Automatic for ' . fmt_date($date, 'D M j'));
+        }
+        refresh_auto_days_after($tx, $admin, $date);
+        $summary['no_history'] = array_map('user_name', $summary['no_history']);
+        return $summary;
     });
 }
 

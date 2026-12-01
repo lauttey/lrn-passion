@@ -3,6 +3,8 @@
  * Admin: Schedule & grades. The same week grid staff see, plus:
  *   - click an empty cell to put someone on a shift (one or more stations) or on leave
  *   - click a day to change it or take it off the schedule
+ *   - tick Automatic under a day (today or later) to fill it from everyone's last work day: same shift, next
+ *     station in the rotation (includes/actions.php, apply_auto_day)
  *   - Rate a finished shift 0–100 (days on leave have no grade)
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
@@ -55,7 +57,7 @@ require ROOT_PATH . '/components/app-start.php';
     <?= schedule_grid($sched, true, $uid) ?>
     <div class="spread section-gap-sm">
         <?= station_legend() ?>
-        <p class="small muted">Click an empty day to assign it. Click a shift to change it. <span class="rate-pill rate-pill-demo"><?= icon('star') ?>Rate</span> appears when a shift ends.</p>
+        <p class="small muted">Click an empty day to assign it. Click a shift to change it. Tick <strong>Automatic</strong> under a day to fill it from everyone's last work day (same shift, next station). <span class="rate-pill rate-pill-demo"><?= icon('star') ?>Rate</span> appears when a shift ends.</p>
     </div>
 <?php endif; ?>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

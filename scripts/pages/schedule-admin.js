@@ -1,6 +1,6 @@
 /* ==========================================================================
    Admin schedule: assign days (shift + stations, or leave), change or remove
-   them, and grade finished shifts from 0 to 100.
+   them, switch days to Automatic, and grade finished shifts from 0 to 100.
    ========================================================================== */
 (function () {
   "use strict";
@@ -77,6 +77,31 @@
       });
     };
   }
+
+  // Automatic: plan the day from everyone's last work day, or hand it back to the admin
+  document.querySelectorAll("[data-auto-day]").forEach((box) => box.addEventListener("change", async () => {
+    const on = box.checked;
+    const day = box.dataset.dayName;
+    box.disabled = true;
+    try {
+      const r = await App.api("api/schedule.php", { action: "auto_day", date: box.dataset.autoDay, on: on ? 1 : 0 });
+      let msg;
+      if (!on) {
+        msg = day + " is set by hand again. Its duties stay on the schedule for you to change.";
+      } else {
+        const parts = [r.filled + " dut" + (r.filled === 1 ? "y" : "ies") + " filled in"];
+        if (r.kept) parts.push(r.kept + " set by hand kept");
+        if (r.leave) parts.push(r.leave + " on leave");
+        msg = day + " is Automatic: " + parts.join(", ") + ".";
+        if (r.no_history && r.no_history.length) msg += " No recent shift to continue from: " + r.no_history.join(", ") + ".";
+      }
+      App.reloadWith(msg);
+    } catch (e) {
+      box.checked = !on;
+      box.disabled = false;
+      App.fail(e);
+    }
+  }));
 
   document.addEventListener("click", (e) => {
     const add = e.target.closest("[data-add-duty]");

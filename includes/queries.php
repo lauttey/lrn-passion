@@ -755,7 +755,13 @@ function schedule_week(string $monday, ?int $onlyUser = null): array
             'week_avg' => $graded ? round(array_sum(array_map(fn ($c) => (int) $c['grade']['grade'], $graded)) / count($graded)) : null,
         ];
     }
-    return ['days' => $days, 'rows' => $rows_];
+    $auto = [];
+    foreach (rows('schedule_days') as $sd) {
+        if ((int) $sd['is_automatic'] && in_array($sd['duty_date'], $days, true)) {
+            $auto[$sd['duty_date']] = true;
+        }
+    }
+    return ['days' => $days, 'rows' => $rows_, 'auto' => $auto];
 }
 
 /** A staff member's grades, newest first, with the average. */

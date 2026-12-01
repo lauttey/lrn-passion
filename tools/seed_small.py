@@ -63,7 +63,7 @@ for r in full["shifts"]:
 for i, (d, shift, station, grade, note) in enumerate([(-3, 1, 1, 90, "Quick and tidy at the bar."), (-2, 2, 2, 86, "Good with customers; watch the timing."),
                                                      (-1, 1, 3, 93, "Great croissant bake.")], start=1):
     row("duty_assignments", assignment_id=i, staff_id=STAFF, duty_date=day(d), duty_type="WORK", shift_id=shift, notes=None,
-        assigned_by=ADMIN, created_at=at(d - 7, "16:00"), updated_at=None, archived_at=None)
+        assigned_by=ADMIN, is_automatic=0, created_at=at(d - 7, "16:00"), updated_at=None, archived_at=None)
     row("duty_assignment_stations", assignment_id=i, station_id=station, archived_at=None)
     row("duty_grades", grade_id=i, assignment_id=i, grade=grade, remarks=note, graded_by=ADMIN, graded_at=at(d, "17:30"), updated_at=None)
 

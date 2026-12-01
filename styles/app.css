@@ -1227,3 +1227,14 @@ html[data-nav="collapsed"] .navlink-cart.has-items { border-radius: var(--r-md);
 .bdrop-hint svg { width: 16px; height: 16px; flex: none; }
 .bcol.is-drop-over .bdrop-hint { background: #fff; }
 @media (prefers-reduced-motion: reduce) { .bcol { transition: none; } }
+
+/* ---------- schedule: Automatic days ---------- */
+.auto-day { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; padding: 3px 8px 3px 6px; border: 1px solid var(--line); border-radius: var(--r-pill); background: #fff; font-size: .68rem; font-weight: 700; color: var(--ink-2); cursor: pointer; user-select: none; }
+.auto-day input { width: 14px; height: 14px; margin: 0; accent-color: var(--go); cursor: pointer; }
+.auto-day:hover { border-color: var(--line-strong); }
+.auto-day:focus-within { box-shadow: var(--ring); }
+.auto-day.is-on { border-color: var(--go); background: var(--go-soft); color: var(--go-deep); }
+.auto-day:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.auto-day:has(input:disabled) input { cursor: not-allowed; }
+.sched thead th.is-auto { box-shadow: inset 0 -3px 0 var(--go); }
+.auto-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-pill); background: var(--go-soft); color: var(--go-deep); font-size: .6rem; font-weight: 800; vertical-align: 1px; }

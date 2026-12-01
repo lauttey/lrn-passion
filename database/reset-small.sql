@@ -44,6 +44,7 @@ DELETE FROM dbo.lrnpassion_product_sizes;
 DELETE FROM dbo.lrnpassion_products;
 DELETE FROM dbo.lrnpassion_categories;
 DELETE FROM dbo.lrnpassion_duty_grades;
+DELETE FROM dbo.lrnpassion_schedule_days;
 DELETE FROM dbo.lrnpassion_duty_assignment_stations;
 DELETE FROM dbo.lrnpassion_duty_assignments;
 DELETE FROM dbo.lrnpassion_shifts;
@@ -142,10 +143,10 @@ SET IDENTITY_INSERT dbo.lrnpassion_shifts OFF;
 GO
 /* lrnpassion_duty_assignments: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments ON;
-INSERT INTO dbo.lrnpassion_duty_assignments (assignment_id, staff_id, duty_date, duty_type, shift_id, notes, assigned_by, created_at, updated_at, archived_at) VALUES
-  (1, 2, N'2026-11-28', N'WORK', 1, NULL, 1, N'2026-11-21 16:00:00', NULL, NULL),
-  (2, 2, N'2026-11-29', N'WORK', 2, NULL, 1, N'2026-11-22 16:00:00', NULL, NULL),
-  (3, 2, N'2026-11-30', N'WORK', 1, NULL, 1, N'2026-11-23 16:00:00', NULL, NULL);
+INSERT INTO dbo.lrnpassion_duty_assignments (assignment_id, staff_id, duty_date, duty_type, shift_id, notes, assigned_by, is_automatic, created_at, updated_at, archived_at) VALUES
+  (1, 2, N'2026-11-28', N'WORK', 1, NULL, 1, 0, N'2026-11-21 16:00:00', NULL, NULL),
+  (2, 2, N'2026-11-29', N'WORK', 2, NULL, 1, 0, N'2026-11-22 16:00:00', NULL, NULL),
+  (3, 2, N'2026-11-30', N'WORK', 1, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments OFF;
 GO
 /* lrnpassion_duty_assignment_stations: 3 rows */

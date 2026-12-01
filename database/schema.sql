@@ -1,7 +1,7 @@
 ﻿/* ==========================================================================
    La Rose Noire Passion — database schema
    Target : Microsoft SQL Server 2019 or later (tested syntax for SSMS v22)
-   Tables : 40   Relationships: 57
+   Tables : 41   Relationships: 58
    Run    : in SSMS, connected to the server that holds LRNPH_OJT, press F5. Then run seed.sql.
    Safe   : it only creates, and on a re-run drops, the lrnpassion_ tables and views; nothing else
             in LRNPH_OJT is touched. A re-run wipes the lrnpassion_ data, so run it once.
@@ -47,6 +47,7 @@ DROP TABLE IF EXISTS dbo.lrnpassion_product_sizes;
 DROP TABLE IF EXISTS dbo.lrnpassion_products;
 DROP TABLE IF EXISTS dbo.lrnpassion_categories;
 DROP TABLE IF EXISTS dbo.lrnpassion_duty_grades;
+DROP TABLE IF EXISTS dbo.lrnpassion_schedule_days;
 DROP TABLE IF EXISTS dbo.lrnpassion_duty_assignment_stations;
 DROP TABLE IF EXISTS dbo.lrnpassion_duty_assignments;
 DROP TABLE IF EXISTS dbo.lrnpassion_shifts;
@@ -194,6 +195,7 @@ CREATE TABLE dbo.lrnpassion_duty_assignments (
     shift_id INT NULL,
     notes NVARCHAR(255) NULL,
     assigned_by INT NULL,
+    is_automatic BIT NOT NULL CONSTRAINT DF_lrnpassion_duty_assignments_is_automatic DEFAULT (0),
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_duty_assignments_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
@@ -221,6 +223,19 @@ CREATE TABLE dbo.lrnpassion_duty_assignment_stations (
     CONSTRAINT FK_lrnpassion_duty_assignment_stations_station_id FOREIGN KEY (station_id) REFERENCES dbo.lrnpassion_stations (station_id)
 );
 CREATE INDEX IX_lrnpassion_duty_assignment_stations_station_id ON dbo.lrnpassion_duty_assignment_stations (station_id);
+GO
+
+/* ---- lrnpassion_schedule_days — Scholars & schedule ----
+   Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand. */
+CREATE TABLE dbo.lrnpassion_schedule_days (
+    duty_date DATE NOT NULL,
+    is_automatic BIT NOT NULL CONSTRAINT DF_lrnpassion_schedule_days_is_automatic DEFAULT (1),
+    updated_by INT NULL,
+    updated_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_schedule_days_updated_at DEFAULT (SYSDATETIME()),
+    CONSTRAINT PK_lrnpassion_schedule_days PRIMARY KEY (duty_date),
+    CONSTRAINT FK_lrnpassion_schedule_days_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
+);
+CREATE INDEX IX_lrnpassion_schedule_days_updated_by ON dbo.lrnpassion_schedule_days (updated_by);
 GO
 
 /* ---- lrnpassion_duty_grades — Scholars & schedule ----

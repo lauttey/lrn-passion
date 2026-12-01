@@ -1,6 +1,6 @@
 # LRN Passion — data dictionary
 
-40 tables in 8 modules, 57 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
+41 tables in 8 modules, 58 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
 
 Table names in SQL Server are `lrnpassion_<name>` (system name, then the data), for example `lrnpassion_products`. The app code uses the short names after the prefix.
 
@@ -9,7 +9,7 @@ Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0
 ## Contents
 
 - **Users & access** — [`lrnpassion_users`](#lrnpassion_users), [`lrnpassion_roles`](#lrnpassion_roles), [`lrnpassion_user_roles`](#lrnpassion_user_roles)
-- **Scholars & schedule** — [`lrnpassion_scholar_batches`](#lrnpassion_scholar_batches), [`lrnpassion_scholars`](#lrnpassion_scholars), [`lrnpassion_stations`](#lrnpassion_stations), [`lrnpassion_shifts`](#lrnpassion_shifts), [`lrnpassion_duty_assignments`](#lrnpassion_duty_assignments), [`lrnpassion_duty_assignment_stations`](#lrnpassion_duty_assignment_stations), [`lrnpassion_duty_grades`](#lrnpassion_duty_grades)
+- **Scholars & schedule** — [`lrnpassion_scholar_batches`](#lrnpassion_scholar_batches), [`lrnpassion_scholars`](#lrnpassion_scholars), [`lrnpassion_stations`](#lrnpassion_stations), [`lrnpassion_shifts`](#lrnpassion_shifts), [`lrnpassion_duty_assignments`](#lrnpassion_duty_assignments), [`lrnpassion_duty_assignment_stations`](#lrnpassion_duty_assignment_stations), [`lrnpassion_schedule_days`](#lrnpassion_schedule_days), [`lrnpassion_duty_grades`](#lrnpassion_duty_grades)
 - **Menu** — [`lrnpassion_categories`](#lrnpassion_categories), [`lrnpassion_products`](#lrnpassion_products), [`lrnpassion_product_sizes`](#lrnpassion_product_sizes), [`lrnpassion_addon_groups`](#lrnpassion_addon_groups), [`lrnpassion_addons`](#lrnpassion_addons), [`lrnpassion_product_addon_groups`](#lrnpassion_product_addon_groups)
 - **Inventory batches** — [`lrnpassion_inventory_batches`](#lrnpassion_inventory_batches), [`lrnpassion_inventory_movements`](#lrnpassion_inventory_movements)
 - **Orders, payments & chat** — [`lrnpassion_order_statuses`](#lrnpassion_order_statuses), [`lrnpassion_orders`](#lrnpassion_orders), [`lrnpassion_order_items`](#lrnpassion_order_items), [`lrnpassion_order_item_addons`](#lrnpassion_order_item_addons), [`lrnpassion_order_status_history`](#lrnpassion_order_status_history), [`lrnpassion_payments`](#lrnpassion_payments), [`lrnpassion_paymongo_webhook_events`](#lrnpassion_paymongo_webhook_events), [`lrnpassion_order_ratings`](#lrnpassion_order_ratings), [`lrnpassion_order_messages`](#lrnpassion_order_messages), [`lrnpassion_order_message_reads`](#lrnpassion_order_message_reads)
@@ -150,6 +150,7 @@ Demo rows: 360
 | `shift_id` | INT | yes | FK → lrnpassion_shifts.shift_id |  | Shift worked (NULL on leave) |
 | `notes` | NVARCHAR(255) | yes |  |  | Notes for the day or the leave reason |
 | `assigned_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who made the assignment |
+| `is_automatic` | BIT | no |  | DEFAULT 0 | 1 = filled in by the day's Automatic option (next station in the rotation); 0 = set by hand |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
@@ -167,6 +168,18 @@ Demo rows: 550
 | `assignment_id` | INT | no | PK<br>FK → lrnpassion_duty_assignments.assignment_id |  | The duty |
 | `station_id` | INT | no | PK<br>FK → lrnpassion_stations.station_id |  | A station covered that day |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the station was taken off this duty (NULL = still covered) |
+
+### lrnpassion_schedule_days
+
+Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand.  
+Demo rows: 0
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `duty_date` | DATE | no | PK |  | The day |
+| `is_automatic` | BIT | no |  | DEFAULT 1 | 1 = Automatic is on for this day |
+| `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who last switched it |
+| `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it was last switched |
 
 ### lrnpassion_duty_grades
 
@@ -758,6 +771,7 @@ Demo rows: 18
 | lrnpassion_users | lrnpassion_duty_assignments.`assigned_by` | zero or many duty_assignments | zero or one users |
 | lrnpassion_duty_assignments | lrnpassion_duty_assignment_stations.`assignment_id` | zero or many duty_assignment_stations | exactly one duty_assignments |
 | lrnpassion_stations | lrnpassion_duty_assignment_stations.`station_id` | zero or many duty_assignment_stations | exactly one stations |
+| lrnpassion_users | lrnpassion_schedule_days.`updated_by` | zero or many schedule_days | zero or one users |
 | lrnpassion_duty_assignments | lrnpassion_duty_grades.`assignment_id` | zero or one duty_grades | exactly one duty_assignments |
 | lrnpassion_users | lrnpassion_duty_grades.`graded_by` | zero or many duty_grades | exactly one users |
 | lrnpassion_categories | lrnpassion_products.`category_id` | zero or many products | exactly one categories |

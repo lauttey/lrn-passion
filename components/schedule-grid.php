@@ -78,7 +78,8 @@ function duty_cell(?array $a, array $user, string $date, bool $admin): string
     foreach ($a['stations'] as $s) {
         $chips .= station_chip($s, true);
     }
-    $body = '<span class="duty-shift">' . e($a['shift']['shift_name'] ?? '') . ' · ' . e(shift_span($a['shift'])) . '</span><span class="duty-stations">' . $chips . '</span>';
+    $auto = $admin && (int) ($a['is_automatic'] ?? 0) ? '<span class="auto-tag" title="Filled in by Automatic: same shift as their last work day, next station in the rotation. Click to set it by hand.">Auto</span>' : '';
+    $body = '<span class="duty-shift">' . e($a['shift']['shift_name'] ?? '') . ' · ' . e(shift_span($a['shift'])) . $auto . '</span><span class="duty-stations">' . $chips . '</span>';
     $h = '<div class="duty' . ($a['ended'] ? ' is-ended' : '') . '">';
     $h .= $admin ? '<button type="button" class="duty-edit" data-edit-duty="' . $payload . '" title="Change this day">' . $body . '</button>' : $body;
     if ($a['grade']) {
@@ -116,7 +117,15 @@ function schedule_grid(array $sched, bool $admin, int $meId): string
             $c = $r['cells'][$d] ?? null;
             $on += $c && $c['duty_type'] === 'WORK' ? 1 : 0;
         }
-        $h .= '<th scope="col" class="' . ($d === $today ? 'is-today' : '') . '"><span>' . e(fmt_date($d, 'D')) . '</span><span class="d">' . e(fmt_date($d, 'j')) . '</span><small>' . $on . ' on duty</small></th>';
+        $auto = !empty($sched['auto'][$d]);
+        $switch = '';
+        if ($admin) {
+            // Automatic: everyone continues from their last work day (same shift, next station); past days can't change
+            $past = $d < $today;
+            $switch = '<label class="auto-day' . ($auto ? ' is-on' : '') . '" title="' . e($past ? 'Past days stay as they were.' : 'Fill this day from each person\'s last work day: same shift, next station in the rotation. Duties you set by hand stay.') . '">'
+                . '<input type="checkbox" data-auto-day="' . e($d) . '" data-day-name="' . e(fmt_date($d, 'D M j')) . '"' . ($auto ? ' checked' : '') . ($past ? ' disabled' : '') . '><span>Automatic</span></label>';
+        }
+        $h .= '<th scope="col" class="' . ($d === $today ? 'is-today' : '') . ($auto ? ' is-auto' : '') . '"><span>' . e(fmt_date($d, 'D')) . '</span><span class="d">' . e(fmt_date($d, 'j')) . '</span><small>' . $on . ' on duty</small>' . $switch . '</th>';
     }
     $h .= '</tr></thead><tbody>';
     if (!$sched['rows']) {

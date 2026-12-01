@@ -189,6 +189,8 @@ add(Table("duty_assignments", "foundation",
         Col("shift_id", "INT", null=True, fk=("shifts", "shift_id"), desc="Shift worked (NULL on leave)"),
         Col("notes", "NVARCHAR(255)", null=True, desc="Notes for the day or the leave reason"),
         Col("assigned_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who made the assignment"),
+        Col("is_automatic", "BIT", default="0",
+            desc="1 = filled in by the day's Automatic option (next station in the rotation); 0 = set by hand"),
         CREATED(), UPDATED(), ARCHIVED(),
     ],
     uniques=[("staff_id", "duty_date")],
@@ -200,6 +202,16 @@ add(Table("duty_assignment_stations", "foundation",
         Col("assignment_id", "INT", pk=True, fk=("duty_assignments", "assignment_id"), desc="The duty"),
         Col("station_id", "INT", pk=True, fk=("stations", "station_id"), desc="A station covered that day"),
         ARCHIVED("When the station was taken off this duty (NULL = still covered)"),
+    ]))
+
+add(Table("schedule_days", "foundation",
+    "Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous "
+    "work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand.",
+    [
+        Col("duty_date", "DATE", pk=True, desc="The day"),
+        Col("is_automatic", "BIT", default="1", desc="1 = Automatic is on for this day"),
+        Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who last switched it"),
+        Col("updated_at", "DATETIME2(0)", default="SYSDATETIME()", desc="When it was last switched"),
     ]))
 
 add(Table("duty_grades", "foundation",
