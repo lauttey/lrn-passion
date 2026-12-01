@@ -11,7 +11,7 @@ This is the **mock build**: real PHP pages, logins, roles and forms running on d
 3. Start **Apache** in the XAMPP Control Panel. MySQL is not needed.
 4. Open <http://localhost/asencio_projects/lrn-passion/>.
 
-Every demo account uses the password **`passion123`**. The sign-in page has one-click buttons for them.
+Every demo account uses the password **`passion123`**; type the e-mail and password on the sign-in page.
 
 | Account | E-mail | Roles | Try |
 |---|---|---|---|

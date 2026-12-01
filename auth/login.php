@@ -18,14 +18,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
-$demo = [
-    ['customer@passion.test', 'Andrea Cruz', 'Customer'],
-    ['grace.yu@mail.test', 'Grace Yu', 'New customer'],
-    ['staff@passion.test', 'Angelo Bautista', 'Staff + Customer'],
-    ['bea.navarro@passion.test', 'Bea Navarro', 'Staff + Admin'],
-    ['admin@passion.test', 'Carmela Reyes', 'Admin'],
-    ['trainer@passion.test', 'Ramon Dizon', 'Admin (trainer)'],
-];
 $page_title = 'Sign in';
 $page_css = ['styles/app.css', 'styles/public.css'];
 $body_class = 'pub auth';
@@ -60,25 +52,12 @@ require ROOT_PATH . '/components/public-header.php';
             </div>
             <button class="btn btn-go btn-lg btn-block" type="submit">Sign in</button>
             <p class="auth-switch">New to Passion? <a href="<?= e(url('auth/signup.php' . ($next ? '?next=' . urlencode($next) : ''))) ?>">Create an account</a></p>
-            <div class="demo-box">
-                <h2>Demo accounts (password: passion123)</h2>
-                <div class="demo-list">
-                    <?php foreach ($demo as [$em, $name, $role]): ?>
-                    <button type="button" data-demo="<?= e($em) ?>"><strong><?= e($name) ?></strong><small><?= e($role) ?></small></button>
-                    <?php endforeach; ?>
-                </div>
-            </div>
         </form>
     </div>
 </main>
 <div class="toasts" id="toasts"></div>
 <script src="<?= e(asset('scripts/app.js')) ?>"></script>
 <script>
-document.querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", () => {
-  document.getElementById("email").value = b.dataset.demo;
-  document.getElementById("password").value = "passion123";
-  b.closest("form").submit();
-}));
 document.querySelectorAll("[data-pw-toggle]").forEach((b) => b.addEventListener("click", () => {
   const i = b.parentElement.querySelector("input");
   i.type = i.type === "password" ? "text" : "password";
