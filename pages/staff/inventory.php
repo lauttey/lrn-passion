@@ -1,0 +1,213 @@
+<?php
+/**
+ * Staff: Inventory. Stock is kept in batches with expiry dates.
+ *   Ready stock          → the product is Available
+ *   Only frozen stock    → Takes longer (baked to order from the freezer)
+ *   No stock / off today → Unavailable
+ * Drinks and other made-to-order items have no batches; staff only switch them on or off for the day.
+ */
+require dirname(__DIR__, 2) . '/includes/bootstrap.php';
+$me = require_page('staff.inventory');
+
+$inv = inventory_overview();
+$made = array_values(array_filter(catalog(), fn ($p) => $p['stock_mode'] === 'MADE_TO_ORDER'));
+$moves = recent_movements(200);
+$availCounts = ['AVAILABLE' => 0, 'TAKES_LONGER' => 0, 'UNAVAILABLE' => 0];
+$expiring = 0;
+$expired = 0;
+$low = 0;
+$batchData = [];
+foreach ($inv as $p) {
+    $availCounts[$p['availability']['code']]++;
+    $expiring += (int) $p['stock']['expiring'];
+    $expired += (int) $p['stock']['expired'];
+    $low += $p['low'] ? 1 : 0;
+    foreach ($p['batches'] as $b) {
+        $batchData[(int) $b['batch_id']] = ['id' => (int) $b['batch_id'], 'code' => $b['batch_code'], 'state' => $b['batch_state'], 'onHand' => (int) $b['quantity_on_hand'],
+            'made' => (int) $b['quantity_made'], 'expired' => $b['is_expired'], 'expires' => fmt_datetime($b['expires_at']), 'product' => (int) $p['product_id']];
+    }
+}
+$productData = [];
+foreach ($inv as $p) {
+    $productData[(int) $p['product_id']] = ['id' => (int) $p['product_id'], 'name' => $p['product_name'], 'cat' => $p['category_name'],
+        'frozenDays' => $p['frozen_shelf_days'] !== null ? (int) $p['frozen_shelf_days'] : null, 'readyHours' => (int) ($p['ready_shelf_hours'] ?: 24),
+        'bake' => (int) ($p['bake_minutes'] ?? 0), 'low' => $p['low_stock_level'] !== null ? (int) $p['low_stock_level'] : null];
+}
+const MOVE_LABELS = ['PRODUCED' => 'Logged', 'BAKED_OUT' => 'Out of the freezer', 'BAKED_IN' => 'Baked', 'SOLD' => 'Sold', 'RETURNED' => 'Returned',
+    'WASTED' => 'Wasted', 'EXPIRED' => 'Expired', 'ADJUSTED' => 'Count corrected'];
+
+/** Expiry in words, relative to now. */
+function expiry_text(array $b): string
+{
+    $secs = strtotime($b['expires_at']) - time();
+    if ($secs <= 0) {
+        return 'Expired ' . rel_time($b['expires_at']);
+    }
+    if ($secs < 86400) {
+        return 'Expires in ' . human_minutes((int) ceil($secs / 60));
+    }
+    return 'Good until ' . fmt_date($b['expires_at'], 'M j');
+}
+
+function stock_status(array $p): string
+{
+    $a = $p['availability'];
+    if ($a['code'] === 'AVAILABLE') {
+        return '<span class="badge tone-ok"><span class="dot"></span>Available</span>' . ($p['low'] ? '<small class="inv-note warn">Running low</small>' : '');
+    }
+    if ($a['code'] === 'TAKES_LONGER') {
+        return '<span class="badge tone-info">' . icon('snow') . 'Takes longer</span><small class="inv-note">Frozen only · +' . (int) ($p['bake_minutes'] ?: 20) . ' min</small>';
+    }
+    return '<span class="badge tone-bad"><span class="dot"></span>Unavailable</span><small class="inv-note">' . e((int) $p['is_available'] ? 'No stock' : 'Switched off today') . '</small>';
+}
+
+$active = 'staff.inventory';
+$page_title = 'Inventory';
+$page_subtitle = 'Stock by batch, with expiry dates · what customers see follows these numbers';
+$page_actions = '<button type="button" class="btn btn-primary" data-add-batch="">' . icon('plus') . '<span class="btn-label">Log a batch</span></button>';
+$page_js = ['scripts/pages/inventory.js'];
+$page_data = ['batches' => $batchData, 'products' => $productData];
+require ROOT_PATH . '/components/app-start.php';
+?>
+<div class="stat-row">
+    <div class="stat"><span class="stat-label"><?= icon('check') ?>Available</span><span class="stat-value"><?= $availCounts['AVAILABLE'] ?></span><span class="stat-note">of <?= count($inv) ?> baked products have ready stock<?= $low ? " · {$low} running low" : '' ?></span></div>
+    <div class="stat"><span class="stat-label"><?= icon('snow') ?>Takes longer</span><span class="stat-value"><?= $availCounts['TAKES_LONGER'] ?></span><span class="stat-note">only frozen stock, baked to order</span></div>
+    <div class="stat"><span class="stat-label"><?= icon('x') ?>Unavailable</span><span class="stat-value"><?= $availCounts['UNAVAILABLE'] ?></span><span class="stat-note">sold out or switched off today</span></div>
+    <div class="stat<?= $expiring ? ' is-warn' : '' ?>"><span class="stat-label"><?= icon('clock') ?>Expiring in 6 hours</span><span class="stat-value"><?= $expiring ?></span><span class="stat-note">ready pieces to sell first</span></div>
+    <div class="stat<?= $expired ? ' is-alert' : '' ?>"><span class="stat-label"><?= icon('alert') ?>Expired, not recorded</span><span class="stat-value"><?= $expired ?></span><span class="stat-note"><?= $expired ? 'pieces to write off' : 'nothing past its date' ?></span></div>
+</div>
+
+<div data-tab-scope>
+    <div class="tabs" data-tabs role="tablist">
+        <button type="button" data-tab="stock" role="tab">Baked stock</button>
+        <button type="button" data-tab="made" role="tab">Made to order</button>
+        <button type="button" data-tab="moves" role="tab">Stock movements</button>
+    </div>
+
+    <section data-panel="stock" class="tab-panel">
+        <div class="toolbar">
+            <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Product or batch code" data-search="#inv" aria-label="Search stock"></div>
+            <select class="select input-sm" data-filter="#inv" data-key="flags" aria-label="Show">
+                <option value="">All products</option>
+                <option value="AVAILABLE">Available</option>
+                <option value="TAKES_LONGER">Takes longer (frozen only)</option>
+                <option value="UNAVAILABLE">Unavailable</option>
+                <option value="low">Running low</option>
+                <option value="expiring">Expiring in 6 hours</option>
+                <option value="expired">Has expired pieces</option>
+            </select>
+            <span class="grow"></span>
+            <span class="avail-legend"><span><i style="background:var(--ok)"></i>Ready</span><span><i style="background:#8ec3d2"></i>Frozen</span></span>
+        </div>
+        <div class="panel table-wrap">
+            <table class="table inv-table" id="inv">
+                <thead><tr><th>Product</th><th class="num">Ready</th><th class="num">Frozen</th><th>Stock</th><th>Customers see</th><th>Next expiry</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <?php
+                $maxStock = max(array_merge([1], array_map(fn ($p) => (int) $p['stock']['ready'] + (int) $p['stock']['frozen'], $inv)));
+                foreach ($inv as $p):
+                    $s = $p['stock'];
+                    $flags = [$p['availability']['code']];
+                    if ($p['low']) { $flags[] = 'low'; }
+                    if ((int) $s['expiring'] > 0) { $flags[] = 'expiring'; }
+                    if ((int) $s['expired'] > 0) { $flags[] = 'expired'; }
+                    $codes = implode(' ', array_map(fn ($b) => $b['batch_code'], $p['batches']));
+                    $pid = (int) $p['product_id'];
+                    $live = array_filter($p['batches'], fn ($b) => !$b['is_empty']);
+                    ?>
+                <tr class="inv-row" data-flags="<?= e(implode(' ', $flags)) ?>" data-pid="<?= $pid ?>">
+                    <td><div class="inv-prod"><span class="cart-thumb"><img src="<?= e(url(product_image($p))) ?>" alt="" loading="lazy"></span>
+                        <div><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= e($p['sku']) ?></small><span hidden><?= e($codes) ?></span></div></div></td>
+                    <td class="num"><strong class="<?= (int) $s['ready'] ? '' : 'faint' ?>"><?= (int) $s['ready'] ?></strong></td>
+                    <td class="num"><span class="<?= (int) $s['frozen'] ? '' : 'faint' ?>"><?= (int) $s['frozen'] ?></span></td>
+                    <td><div class="stock-bar" title="<?= (int) $s['ready'] ?> ready, <?= (int) $s['frozen'] ?> frozen"><span class="r" style="width:<?= round((int) $s['ready'] / $maxStock * 100, 1) ?>%"></span><span class="f" style="width:<?= round((int) $s['frozen'] / $maxStock * 100, 1) ?>%"></span></div></td>
+                    <td class="inv-status"><?= stock_status($p) ?></td>
+                    <td class="small">
+                        <?php if ($s['next_expiry']): ?><span class="<?= (int) $s['expiring'] ? 'warn-text' : '' ?>"><?= e(str_replace('Expires in', 'in', expiry_text(['expires_at' => $s['next_expiry']]))) ?></span><?php else: ?><span class="faint">—</span><?php endif; ?>
+                        <?php if ((int) $s['expired']): ?><br><span class="bad-text"><?= (int) $s['expired'] ?> expired on hand</span><?php endif; ?>
+                    </td>
+                    <td class="row-actions">
+                        <button type="button" class="btn btn-sm" data-add-batch="<?= $pid ?>"><?= icon('plus') ?>Batch</button>
+                        <button type="button" class="expander" data-expand aria-expanded="false" aria-label="Show the batches of <?= e($p['product_name']) ?>"><?= icon('chevron-down') ?></button>
+                    </td>
+                </tr>
+                <tr class="detail-row inv-batches" hidden data-open="0">
+                    <td colspan="7">
+                        <div class="batch-head">
+                            <strong><?= count($live) ?> batch<?= count($live) === 1 ? '' : 'es' ?> with stock</strong>
+                            <?php if ($p['low_stock_level'] !== null): ?><span class="faint small">Low below <?= (int) $p['low_stock_level'] ?> ready</span><?php endif; ?>
+                            <span class="grow"></span>
+                            <label class="switch"><input type="checkbox" data-available="<?= $pid ?>"<?= (int) $p['is_available'] ? ' checked' : '' ?>><span class="track"></span><span>Selling today</span></label>
+                        </div>
+                        <?php if (!$p['batches']): ?>
+                            <p class="muted small">No batches yet. Log one when this product is baked or goes into the freezer.</p>
+                        <?php endif; ?>
+                        <div class="batch-list">
+                        <?php foreach ($p['batches'] as $b):
+                            $cls = $b['is_expired'] ? ' is-expired' : ($b['is_expiring'] ? ' is-expiring' : ($b['is_empty'] ? ' is-empty' : '')); ?>
+                            <div class="batch<?= $cls ?>">
+                                <div><span class="batch-code"><?= e($b['batch_code']) ?></span><small class="faint"><?= $b['parent_batch_id'] ? 'Baked' : 'Made' ?> <?= e(fmt_datetime($b['made_at'])) ?><?= $b['created_by'] ? ' · ' . e(user_name((int) $b['created_by'])) : '' ?></small></div>
+                                <span class="state-chip state-<?= e($b['batch_state']) ?>"><?= $b['batch_state'] === 'FROZEN' ? icon('snow') . 'Frozen' : icon('check') . 'Ready' ?></span>
+                                <div class="tabular"><strong><?= (int) $b['quantity_on_hand'] ?></strong> <span class="faint">of <?= (int) $b['quantity_made'] ?> left</span></div>
+                                <div class="<?= $b['is_expired'] ? 'bad-text' : ($b['is_expiring'] ? 'warn-text' : '') ?>"><?= e($b['is_empty'] ? 'Used up' : expiry_text($b)) ?></div>
+                                <div class="batch-actions">
+                                    <?php if ($b['batch_state'] === 'FROZEN' && !$b['is_expired'] && !$b['is_empty']): ?><button type="button" class="btn btn-sm" data-bake="<?= (int) $b['batch_id'] ?>"><?= icon('oven') ?>Bake</button><?php endif; ?>
+                                    <?php if (!$b['is_empty']): ?><button type="button" class="btn btn-sm<?= $b['is_expired'] ? ' btn-danger' : '' ?>" data-write-off="<?= (int) $b['batch_id'] ?>"><?= icon('trash-off') ?><?= $b['is_expired'] ? 'Record expired' : 'Write off' ?></button><?php endif; ?>
+                                    <button type="button" class="btn btn-sm btn-ghost" data-adjust="<?= (int) $b['batch_id'] ?>" title="Correct the count"><?= icon('sliders') ?>Count</button>
+                                    <?php if ($b['is_empty']): ?><button type="button" class="btn btn-sm btn-ghost" data-archive-batch="<?= (int) $b['batch_id'] ?>" title="Hide this used-up batch"><?= icon('archive') ?>Archive</button><?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                        </div>
+                    </td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section data-panel="made" class="tab-panel" hidden>
+        <p class="muted" style="margin:14px 0">Drinks and other made-to-order items have no batches. Switch one off when an ingredient runs out; customers see it as unavailable until you switch it back on.</p>
+        <div class="made-list">
+            <?php foreach ($made as $p): ?>
+            <div class="made-item<?= (int) $p['is_available'] ? '' : ' is-off' ?>">
+                <span class="cart-thumb"><img src="<?= e(url(product_image($p))) ?>" alt="" loading="lazy"></span>
+                <div class="grow"><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= money_short($p['base_price']) ?><?= $p['sizes'] ? ' and up' : '' ?></small></div>
+                <label class="switch"><input type="checkbox" data-available="<?= (int) $p['product_id'] ?>"<?= (int) $p['is_available'] ? ' checked' : '' ?>><span class="track"></span><span data-avail-label><?= (int) $p['is_available'] ? 'Available' : 'Off today' ?></span></label>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+
+    <section data-panel="moves" class="tab-panel" hidden>
+        <div class="toolbar">
+            <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Product, batch or order" data-search="#mv" aria-label="Search movements"></div>
+            <select class="select input-sm" data-filter="#mv" data-key="type" aria-label="Movement">
+                <option value="">All movements</option>
+                <?php foreach (MOVE_LABELS as $k => $l): ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?>
+            </select>
+        </div>
+        <div class="panel table-wrap">
+            <table class="table table-compact" id="mv" data-page-size="25">
+                <thead><tr><th>When</th><th>Product</th><th>Batch</th><th>Movement</th><th class="num">Pieces</th><th>Order</th><th>By</th><th>Note</th></tr></thead>
+                <tbody>
+                <?php foreach ($moves as $m): $chg = (int) $m['quantity_change']; ?>
+                <tr data-type="<?= e($m['movement_type']) ?>">
+                    <td class="nowrap"><?= e(fmt_datetime($m['moved_at'])) ?></td>
+                    <td><?= e($m['product_name']) ?></td>
+                    <td class="small"><?= e($m['batch_code']) ?></td>
+                    <td><span class="mv mv-<?= strtolower($m['movement_type']) ?>"><?= e(MOVE_LABELS[$m['movement_type']] ?? $m['movement_type']) ?></span></td>
+                    <td class="num"><strong class="<?= $chg < 0 ? 'bad-text' : 'ok-text' ?>"><?= $chg > 0 ? '+' . $chg : $chg ?></strong></td>
+                    <td class="small"><?= $m['order_id'] ? '<a href="' . e(page_url('staff.orders') . '?id=' . $m['order_id']) . '">' . e($m['order_number']) . '</a>' : '<span class="faint">—</span>' ?></td>
+                    <td class="small"><?= e($m['by']) ?></td>
+                    <td class="small muted"><?= e($m['remarks'] ?? '') ?></td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            <div class="pager" data-pager="#mv"></div>
+        </div>
+    </section>
+</div>
+<?php require ROOT_PATH . '/components/app-end.php'; ?>

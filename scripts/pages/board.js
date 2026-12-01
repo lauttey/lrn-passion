@@ -1,0 +1,235 @@
+/* ==========================================================================
+   Staff order board: filters, moving orders along, cancelling, and a light refresh
+   whenever something changes. The order pop-up is scripts/order-popup.js.
+   ========================================================================== */
+(function () {
+  "use strict";
+  const P = window.PAGE || {};
+  const wrap = document.querySelector("[data-board-wrap]");
+  const Pop = window.OrderPopup;
+  if (!wrap || !Pop) return;
+  let version = P.version;
+  let busy = false;
+
+  const getJSON = async (params) => {
+    let res;
+    try { res = await fetch(P.self + "?" + params, { credentials: "same-origin", headers: { Accept: "application/json" } }); }
+    catch (e) { throw new Error("Can't reach the server. Check that XAMPP's Apache is running."); }
+    const data = await res.json().catch(() => null);
+    if (!data || !data.ok) throw new Error((data && data.error) || "Your session ended. Sign in again.");
+    return data;
+  };
+
+  // ---------- filters ----------
+  const search = document.querySelector("[data-board-search]");
+  const typeOf = () => { const r = document.querySelector("input[name=board-type]:checked"); return r ? r.value : ""; };
+  function applyFilters() {
+    const t = typeOf();
+    const q = (search ? search.value : "").trim().toLowerCase();
+    wrap.querySelectorAll(".bcol").forEach((col) => {
+      let shown = 0;
+      col.querySelectorAll(".tcard").forEach((c) => {
+        const ok = (!t || c.dataset.type === t) && (!q || c.dataset.search.includes(q));
+        c.hidden = !ok;
+        if (ok) shown++;
+      });
+      col.querySelector(".bcol-head .n").textContent = shown;
+      const sw = document.querySelector("[data-col-count='" + col.dataset.col + "']");
+      if (sw) sw.textContent = shown;
+      let none = col.querySelector(".bcol-none");
+      const total = col.querySelectorAll(".tcard").length;
+      if (total && !shown) {
+        if (!none) { none = document.createElement("p"); none.className = "bcol-empty bcol-none"; none.textContent = "Nothing here matches."; col.querySelector(".bcards").appendChild(none); }
+        none.hidden = false;
+      } else if (none) none.hidden = true;
+    });
+  }
+  document.querySelectorAll("input[name=board-type]").forEach((r) => r.addEventListener("change", applyFilters));
+  if (search) search.addEventListener("input", applyFilters);
+  document.querySelectorAll("input[name=board-col]").forEach((r) => r.addEventListener("change", () => { wrap.dataset.show = r.value; }));
+
+  // ---------- refresh ----------
+  const subtitle = document.querySelector(".topbar-sub");
+  const updated = document.querySelector("[data-updated]");
+  const live = document.querySelector("[data-live]");
+  const placedIds = () => (wrap.querySelector("[data-board]").dataset.placedIds || "").split(",").filter(Boolean);
+  let knownPlaced = new Set(placedIds().map((s) => s.split(":")[0]));
+
+  async function refreshBoard(quiet) {
+    try {
+      const d = await getJSON("partial=board");
+      const scrollers = Array.from(wrap.querySelectorAll(".bcards")).map((c) => c.scrollTop);
+      const focused = document.activeElement && document.activeElement.closest(".tcard") ? document.activeElement.closest(".tcard").dataset.open : null;
+      wrap.innerHTML = d.html;
+      wrap.querySelectorAll(".bcards").forEach((c, i) => { c.scrollTop = scrollers[i] || 0; });
+      if (focused) { const f = wrap.querySelector(".tcard[data-open='" + focused + "']"); if (f) f.focus({ preventScroll: true }); }
+      version = d.version;
+      markOpen(Pop.id());
+      applyFilters();
+      const ids = placedIds();
+      if (!quiet) {
+        ids.forEach((s) => {
+          const [id, number, type] = s.split(":");
+          if (!knownPlaced.has(id)) App.toast("New order " + number + " · " + type);
+        });
+      }
+      knownPlaced = new Set(ids.map((s) => s.split(":")[0]));
+      const nav = document.querySelector(".navlink[href*='staff/orders'] .navcount");
+      if (nav) { nav.textContent = d.placed; nav.hidden = !d.placed; }
+      const counts = ["PLACED", "PREPARING", "READY"].map((k) => wrap.querySelectorAll("[data-col='" + k + "'] .tcard").length);
+      if (subtitle && live) {
+        subtitle.innerHTML = "";
+        subtitle.appendChild(live);
+        subtitle.insertAdjacentText("beforeend", " · " + counts[0] + " new, " + counts[1] + " preparing, " + counts[2] + " ready");
+      }
+      if (updated) updated.textContent = "Updated " + new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+      if (live) live.classList.remove("is-off");
+    } catch (e) {
+      if (live) live.classList.add("is-off");
+      if (!quiet) App.fail(e);
+    }
+  }
+
+  let timer = null;
+  async function poll() {
+    clearTimeout(timer);
+    if (!busy) {
+      try {
+        const r = await App.api("api/queue.php", { action: "version" });
+        if (r.version !== version) {
+          await refreshBoard(false);
+          Pop.refresh();
+        }
+        if (live) live.classList.remove("is-off");
+      } catch (e) { if (live) live.classList.add("is-off"); }
+    }
+    timer = setTimeout(poll, document.hidden ? 20000 : 6000);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  timer = setTimeout(poll, 6000);
+
+  // ---------- pop-up ----------
+  const markOpen = (id) => wrap.querySelectorAll(".tcard").forEach((c) => c.classList.toggle("is-open", Number(c.dataset.open) === Number(id)));
+  Pop.onChange(markOpen);
+  // reading a chat clears the count on the ticket
+  document.addEventListener("chat:closed", () => refreshBoard(true));
+
+  // ---------- actions ----------
+  /**
+   * Moves an order one step along. src is the button in the pop-up ([data-advance]) or, when the
+   * ticket was dragged, the ticket itself (data-open, data-number, data-step, data-collect).
+   */
+  async function advance(src, dropCol) {
+    const id = Number(src.dataset.advance || src.dataset.open);
+    const step = src.dataset.step;
+    if (src.dataset.collect) {
+      const ok = await App.confirm({ title: "Collect " + src.dataset.collect + " first", text: src.dataset.number + " is paid in cash. Take the " + src.dataset.collect + " before you mark it " + step.toLowerCase() + ".", confirm: "Cash collected · " + step });
+      if (!ok) return;
+    }
+    busy = true;
+    const run = async () => {
+      try {
+        await App.api("api/queue.php", { action: "advance", order_id: id });
+        App.toast(src.dataset.number + ": " + step.toLowerCase() + ".");
+      } catch (e) { App.fail(e); }
+      await refreshBoard(true);
+      if (Pop.id() === id) Pop.refresh();
+    };
+    if (dropCol) {
+      // show the ticket in its new column straight away; the refresh redraws it properly
+      const cards = dropCol.querySelector(".bcards");
+      const empty = cards.querySelector(".bcol-empty:not(.bcol-none)");
+      if (empty) empty.remove();
+      src.classList.add("is-moving");
+      src.removeAttribute("draggable");
+      cards.appendChild(src);
+      await run();
+    } else {
+      await App.busy(src, run);
+    }
+    busy = false;
+  }
+
+  // ---------- drag a ticket onto the next column ----------
+  // Only the next stage accepts the drop (Order placed → Preparing → Ready → Done); it lights up while dragging.
+  let dragged = null;
+  const target = () => dragged && wrap.querySelector(".bcol[data-col='" + dragged.dataset.next + "']");
+  const hintText = (card) => "Drop here: " + card.dataset.step;
+  function endDrag() {
+    wrap.querySelectorAll(".bcol").forEach((c) => c.classList.remove("is-drop-target", "is-drop-over", "is-drop-blocked"));
+    wrap.querySelectorAll(".bdrop-hint").forEach((h) => h.remove());
+    if (dragged) dragged.classList.remove("is-dragging");
+    wrap.classList.remove("is-dragging");
+    dragged = null;
+    busy = false;
+  }
+  wrap.addEventListener("dragstart", (e) => {
+    const card = e.target.closest && e.target.closest(".tcard[draggable=true]");
+    if (!card) return;
+    dragged = card;
+    busy = true;                                    // no refresh while a ticket is in the air
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", card.dataset.open);
+    const t = target();
+    wrap.classList.add("is-dragging");
+    wrap.querySelectorAll(".bcol").forEach((c) => c.classList.add(c === t ? "is-drop-target" : "is-drop-blocked"));
+    card.closest(".bcol").classList.remove("is-drop-blocked");
+    if (t) {
+      const hint = document.createElement("div");
+      hint.className = "bdrop-hint";
+      hint.innerHTML = App.icon("arrow-right") + "<span>" + App.esc(hintText(card)) + "</span>";
+      t.querySelector(".bcards").prepend(hint);
+      t.querySelector(".bcards").scrollTop = 0;
+    }
+    requestAnimationFrame(() => card.classList.add("is-dragging"));
+  });
+  wrap.addEventListener("dragover", (e) => {
+    const t = target();
+    if (!t) return;
+    const over = e.target.closest && e.target.closest(".bcol");
+    t.classList.toggle("is-drop-over", over === t);
+    if (over === t) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+  });
+  wrap.addEventListener("dragleave", (e) => {
+    const t = target();
+    if (t && !t.contains(e.relatedTarget)) t.classList.remove("is-drop-over");
+  });
+  wrap.addEventListener("drop", (e) => {
+    const t = target();
+    const over = e.target.closest && e.target.closest(".bcol");
+    if (!t || over !== t) return;
+    e.preventDefault();
+    const card = dragged;
+    endDrag();
+    busy = true;
+    advance(card, t);
+  });
+  wrap.addEventListener("dragend", () => { if (dragged) endDrag(); });
+
+  async function cancel(btn) {
+    const paid = btn.dataset.paid === "1";
+    const reason = await App.confirm({
+      title: "Cancel " + btn.dataset.number + "?",
+      text: "The pieces go back to stock" + (paid ? " and the payment is marked for refund" : "") + ". The customer sees your reason.",
+      confirm: "Cancel order", danger: true, input: true, inputRequired: true, inputLabel: "Reason", inputPlaceholder: "e.g. Out of croissants, customer asked to cancel",
+    });
+    if (reason === null) return;
+    busy = true;
+    try {
+      await App.api("api/queue.php", { action: "cancel", order_id: Number(btn.dataset.cancel), reason });
+      App.toast(btn.dataset.number + " was cancelled.");
+      await refreshBoard(true);
+      Pop.refresh();
+    } catch (e) { App.fail(e); }
+    busy = false;
+  }
+
+  document.addEventListener("click", (e) => {
+    const adv = e.target.closest("[data-advance]");
+    if (adv) { e.preventDefault(); e.stopPropagation(); advance(adv); return; }
+    const can = e.target.closest("[data-cancel]");
+    if (can) { e.preventDefault(); cancel(can); }
+  });
+
+  applyFilters();
+})();

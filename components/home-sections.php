@@ -1,0 +1,425 @@
+<?php
+/**
+ * Renderers for the home page sections. Each section type has several designs (templates) listed in
+ * includes/site_templates.php; render_section() picks the branch for the saved template.
+ */
+
+const SECTION_ANCHORS = ['CAROUSEL' => 'top', 'FEATURED' => 'featured', 'MENU' => 'menu', 'ABOUT' => 'about',
+    'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery'];
+
+/** Link for ordering a product: sign in first for guests. */
+function order_link(?int $productId = null): string
+{
+    $target = url('pages/customer/order.php') . ($productId ? '#p' . $productId : '');
+    $u = current_user();
+    if ($u && has_role('CUSTOMER', $u)) {
+        return $target;
+    }
+    return url('auth/login.php?next=' . urlencode($target));
+}
+
+/** Make admin-entered links work: #anchors stay, app paths get the base URL, full URLs pass through. */
+function site_link(string $link): string
+{
+    if ($link === '' || str_starts_with($link, '#') || preg_match('#^(https?:|mailto:|tel:)#i', $link)) {
+        return $link;
+    }
+    if (str_starts_with($link, 'pages/customer/order.php')) {
+        $hash = strstr($link, '#') ?: '';
+        return order_link() . ($hash && !str_contains(order_link(), 'login.php') ? $hash : '');
+    }
+    return url($link);
+}
+
+function youtube_id(?string $url): ?string
+{
+    if ($url && preg_match('~(?:youtu\.be/|youtube\.com/(?:watch\?v=|embed/|shorts/))([A-Za-z0-9_-]{11})~', $url, $m)) {
+        return $m[1];
+    }
+    return null;
+}
+
+function render_section(array $s): string
+{
+    ob_start();
+    $fn = 'section_' . strtolower($s['section_type']);
+    if (function_exists($fn)) {
+        $fn($s, $s['template_code'], $s['settings']);
+    }
+    return (string) ob_get_clean();
+}
+
+function section_head(array $s, string $extra = ''): void
+{
+    if (!$s['heading'] && !$s['subheading']) {
+        return;
+    }
+    echo '<div class="hs-head">';
+    if ($s['heading']) {
+        echo '<h2>' . e($s['heading']) . '</h2>';
+    }
+    if ($s['subheading']) {
+        echo '<p>' . e($s['subheading']) . '</p>';
+    }
+    echo $extra . '</div>';
+}
+
+// ───────────── carousel ─────────────
+function section_carousel(array $s, string $tpl, array $set): void
+{
+    $slides = carousel_slides(false, true);
+    if (!$slides) {
+        return;
+    }
+    ?>
+    <section class="hs hs-carousel tpl-<?= e($tpl) ?>" id="top" data-carousel data-autoplay="<?= !empty($set['autoplay']) || !isset($set['autoplay']) ? '1' : '0' ?>">
+        <div class="car-frame">
+            <?php foreach ($slides as $i => $sl):
+                $btns = $sl['buttons'];
+                $pos = strtolower($sl['text_position']);
+                $anim = strtolower(str_replace('_', '-', $sl['animation'])); ?>
+            <article class="slide slide-<?= strtolower($sl['slide_type']) ?> anim-<?= e($anim) ?> pos-<?= e($pos) ?> ov-<?= strtolower($sl['overlay']) ?><?= $i === 0 ? ' is-active' : '' ?>"
+                     data-duration="<?= (int) $sl['duration_seconds'] ?>" aria-roledescription="slide" aria-label="<?= $i + 1 ?> of <?= count($slides) ?>">
+                <div class="slide-media">
+                    <?php if ($sl['slide_type'] === 'VIDEO'):
+                        $yt = youtube_id($sl['video_url']);
+                        if ($yt): ?>
+                        <iframe src="https://www.youtube-nocookie.com/embed/<?= e($yt) ?>?autoplay=1&mute=1&loop=1&playlist=<?= e($yt) ?>&controls=0&playsinline=1&modestbranding=1" title="<?= e($sl['heading'] ?? 'Video') ?>" allow="autoplay; encrypted-media" loading="lazy"></iframe>
+                        <?php else: ?>
+                        <video src="<?= e($sl['media_path'] ? url($sl['media_path']) : $sl['video_url']) ?>" muted loop playsinline autoplay preload="metadata" poster="<?= e(url('assets/images/passion-facility.jpg')) ?>"></video>
+                        <?php endif; ?>
+                    <?php elseif ($sl['slide_type'] === 'PRODUCT' && $sl['product']): ?>
+                        <div class="slide-product"><img src="<?= e(url(product_image($sl['product']))) ?>" alt="<?= e($sl['product']['product_name']) ?>"></div>
+                    <?php else: ?>
+                        <img src="<?= e(url($sl['media_path'])) ?>" alt="" <?= $i ? 'loading="lazy"' : '' ?>>
+                    <?php endif; ?>
+                </div>
+                <div class="slide-text">
+                    <?php if ($sl['slide_type'] === 'PRODUCT' && $sl['product']):
+                        $a = $sl['product']['availability']; ?>
+                        <p class="slide-kicker"><?= e($sl['product']['category_name']) ?> · <?= money_short($sl['product']['base_price']) ?><?= $a['code'] !== 'AVAILABLE' ? ' · ' . e($a['label']) : '' ?></p>
+                    <?php endif; ?>
+                    <?php if ($sl['heading']): ?><h2><?= e($sl['heading']) ?></h2><?php endif; ?>
+                    <?php if ($sl['body']): ?><p class="slide-body"><?= e($sl['body']) ?></p><?php endif; ?>
+                    <?php if ($btns): ?>
+                    <div class="slide-btns">
+                        <?php foreach ($btns as $b): ?>
+                        <a class="btn btn-lg slide-btn-<?= strtolower($b['button_style']) ?>" href="<?= e(site_link($b['link_url'])) ?>"><?= e($b['label']) ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </article>
+            <?php endforeach; ?>
+            <?php if (count($slides) > 1): ?>
+            <div class="car-controls">
+                <button type="button" class="car-arrow" data-car-prev aria-label="Previous slide"><?= icon('chevron-left') ?></button>
+                <div class="car-dots" role="tablist">
+                    <?php foreach ($slides as $i => $sl): ?>
+                    <button type="button" class="car-dot<?= $i === 0 ? ' is-active' : '' ?>" data-car-go="<?= $i ?>" aria-label="Show slide <?= $i + 1 ?>"><span></span></button>
+                    <?php endforeach; ?>
+                </div>
+                <button type="button" class="car-arrow" data-car-next aria-label="Next slide"><?= icon('chevron-right') ?></button>
+            </div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── featured ─────────────
+function section_featured(array $s, string $tpl, array $set): void
+{
+    $types = section_types();
+    $count = $types['FEATURED']['templates'][$tpl]['count'] ?? 4;
+    $items = array_slice(featured_products(), 0, $count);
+    if (!$items) {
+        return;
+    }
+    ?>
+    <section class="hs hs-featured tpl-<?= e($tpl) ?>" id="featured">
+        <div class="hs-inner">
+            <?php section_head($s); ?>
+            <?php if ($tpl === 'spotlight'):
+                $big = array_shift($items); ?>
+            <div class="spot">
+                <a class="spot-big" href="<?= e(order_link((int) $big['product_id'])) ?>">
+                    <span class="spot-photo"><img src="<?= e(url(product_image($big, true))) ?>" alt=""></span>
+                    <span class="spot-text">
+                        <?php if (!empty($big['feature']['tagline'])): ?><span class="spot-tag"><?= e($big['feature']['tagline']) ?></span><?php endif; ?>
+                        <strong><?= e($big['product_name']) ?></strong>
+                        <span><?= e($big['description']) ?></span>
+                        <span class="spot-price"><?= money_short($big['base_price']) ?> <?= avail_chip($big['availability']) ?></span>
+                    </span>
+                </a>
+                <div class="spot-list">
+                    <?php foreach ($items as $p): ?>
+                    <a class="spot-item" href="<?= e(order_link((int) $p['product_id'])) ?>">
+                        <span class="cart-thumb"><img src="<?= e(url(product_image($p, true))) ?>" alt=""></span>
+                        <span><strong><?= e($p['product_name']) ?></strong><small><?= e($p['feature']['tagline'] ?? $p['category_name']) ?> · <?= money_short($p['base_price']) ?></small></span>
+                    </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php else: ?>
+            <div class="feat-grid feat-<?= e($tpl) ?>">
+                <?php foreach ($items as $p): ?>
+                    <?= product_card($p, 'public', ['feature' => true, 'featured_photo' => true, 'tagline' => $p['feature']['tagline'] ?? null, 'order_url' => order_link((int) $p['product_id'])]) ?>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── full menu (live availability) ─────────────
+function section_menu(array $s, string $tpl, array $set): void
+{
+    $cats = categories();
+    $byCat = [];
+    foreach (catalog() as $p) {
+        $byCat[(int) $p['category_id']][] = $p;
+    }
+    $cats = array_values(array_filter($cats, fn ($c) => !empty($byCat[(int) $c['category_id']])));
+    $legend = '<div class="avail-legend"><span><i style="background:var(--ok)"></i>Available</span><span><i style="background:var(--ice)"></i>Takes longer (baked from frozen)</span><span><i style="background:#c9bfc3"></i>Unavailable</span></div>';
+    ?>
+    <section class="hs hs-menu tpl-<?= e($tpl) ?>" id="menu" data-tab-scope>
+        <div class="hs-inner">
+            <?php section_head($s, $legend); ?>
+            <?php if ($tpl === 'tabs'): ?>
+            <div class="menu-tabs" role="tablist" data-tabs>
+                <?php foreach ($cats as $c): ?>
+                <button type="button" class="chip" data-tab="cat<?= (int) $c['category_id'] ?>" role="tab"><?= e($c['category_name']) ?></button>
+                <?php endforeach; ?>
+            </div>
+            <?php foreach ($cats as $c): ?>
+            <div class="pgrid" data-panel="cat<?= (int) $c['category_id'] ?>" role="tabpanel">
+                <?php foreach ($byCat[(int) $c['category_id']] as $p): ?>
+                    <?= product_card($p, 'public', ['order_url' => order_link((int) $p['product_id'])]) ?>
+                <?php endforeach; ?>
+            </div>
+            <?php endforeach; ?>
+            <?php elseif ($tpl === 'board'): ?>
+            <div class="board-menu">
+                <?php foreach ($cats as $c): ?>
+                <div class="board-cat">
+                    <h3><?= e($c['category_name']) ?></h3>
+                    <ul>
+                        <?php foreach ($byCat[(int) $c['category_id']] as $p): $a = $p['availability']; ?>
+                        <li class="bm-<?= strtolower($a['code']) ?>">
+                            <span class="bm-name"><?= e($p['product_name']) ?><?php if ($a['code'] === 'UNAVAILABLE'): ?> <em>(Unavailable)</em><?php elseif ($a['code'] === 'TAKES_LONGER'): ?> <em class="slow">takes longer</em><?php endif; ?></span>
+                            <span class="bm-dots"></span>
+                            <span class="bm-price"><?= money_short($p['base_price']) ?></span>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <?php else: ?>
+                <?php foreach ($cats as $c): ?>
+                <div class="menu-cat">
+                    <h3><?= e($c['category_name']) ?> <small><?= e($c['description']) ?></small></h3>
+                    <div class="pgrid">
+                        <?php foreach ($byCat[(int) $c['category_id']] as $p): ?>
+                            <?= product_card($p, 'public', ['order_url' => order_link((int) $p['product_id'])]) ?>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── about ─────────────
+function section_about(array $s, string $tpl, array $set): void
+{
+    $paras = array_filter(array_map('trim', explode("\n", (string) $s['body'])));
+    $stats = $set['stats'] ?? [];
+    ?>
+    <section class="hs hs-about tpl-<?= e($tpl) ?>" id="about">
+        <div class="hs-inner about-<?= e($tpl) ?>">
+            <?php if ($tpl === 'split-image' && $s['image_path']): ?>
+                <div class="about-photo"><img src="<?= e(url($s['image_path'])) ?>" alt="" loading="lazy"></div>
+            <?php endif; ?>
+            <div class="about-text">
+                <?php if ($s['subheading']): ?><p class="about-kicker"><?= e($s['subheading']) ?></p><?php endif; ?>
+                <?php if ($s['heading']): ?><h2><?= e($s['heading']) ?></h2><?php endif; ?>
+                <?php foreach ($paras as $p): ?><p><?= e($p) ?></p><?php endforeach; ?>
+            </div>
+            <?php if ($tpl === 'stats-band' && $stats): ?>
+                <div class="about-stats">
+                    <?php foreach ($stats as $st): ?>
+                    <div><strong><?= e($st[0] ?? '') ?></strong><span><?= e($st[1] ?? '') ?></span></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+            <?php if ($tpl === 'centered' && $s['image_path']): ?>
+                <div class="about-photo"><img src="<?= e(url($s['image_path'])) ?>" alt="" loading="lazy"></div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── events ─────────────
+function section_events(array $s, string $tpl, array $set): void
+{
+    $events = site_events(true);
+    ?>
+    <section class="hs hs-events tpl-<?= e($tpl) ?>" id="events">
+        <div class="hs-inner">
+            <?php section_head($s); ?>
+            <?php if (!$events): ?>
+                <p class="muted">No events coming up. Check back soon.</p>
+            <?php elseif ($tpl === 'timeline'): ?>
+                <ol class="ev-timeline">
+                    <?php foreach ($events as $ev): ?>
+                    <li>
+                        <span class="ev-date"><strong><?= e(fmt_date($ev['starts_at'], 'j')) ?></strong><?= e(fmt_date($ev['starts_at'], 'M')) ?></span>
+                        <div><h3><?= e($ev['title']) ?></h3><p class="ev-when"><?= e(event_when($ev)) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?></p><p><?= e($ev['description']) ?></p>
+                        <?php if ($ev['button_label']): ?><a class="link-btn" href="<?= e(site_link($ev['button_link'])) ?>"><?= e($ev['button_label']) ?> →</a><?php endif; ?></div>
+                    </li>
+                    <?php endforeach; ?>
+                </ol>
+            <?php else:
+                $list = $events;
+                if ($tpl === 'banner') {
+                    $first = array_shift($list); ?>
+                <div class="ev-banner">
+                    <?php if ($first['image_path']): ?><img src="<?= e(url($first['image_path'])) ?>" alt="" loading="lazy"><?php endif; ?>
+                    <div><p class="ev-when"><?= e(event_when($first)) ?></p><h3><?= e($first['title']) ?></h3><p><?= e($first['description']) ?></p>
+                        <?php if ($first['button_label']): ?><a class="btn btn-primary" href="<?= e(site_link($first['button_link'])) ?>"><?= e($first['button_label']) ?></a><?php endif; ?></div>
+                </div>
+                <?php } ?>
+                <div class="ev-cards">
+                    <?php foreach ($list as $ev): ?>
+                    <article class="ev-card">
+                        <?php if ($ev['image_path']): ?><div class="ev-photo"><img src="<?= e(url($ev['image_path'])) ?>" alt="" loading="lazy"><span class="ev-badge"><strong><?= e(fmt_date($ev['starts_at'], 'j')) ?></strong><?= e(fmt_date($ev['starts_at'], 'M')) ?></span></div><?php endif; ?>
+                        <div class="ev-body">
+                            <h3><?= e($ev['title']) ?></h3>
+                            <p class="ev-when"><?= e(event_when($ev)) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?></p>
+                            <p><?= e($ev['description']) ?></p>
+                            <?php if ($ev['button_label']): ?><a class="btn btn-sm btn-primary" href="<?= e(site_link($ev['button_link'])) ?>"><?= e($ev['button_label']) ?></a><?php endif; ?>
+                        </div>
+                    </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+function event_when(array $ev): string
+{
+    $s = strtotime($ev['starts_at']);
+    $e = $ev['ends_at'] ? strtotime($ev['ends_at']) : null;
+    if (!$e) {
+        return date('D, M j · g:i A', $s);
+    }
+    if (date('Y-m-d', $s) === date('Y-m-d', $e)) {
+        return date('D, M j · g:i A', $s) . ' – ' . date('g:i A', $e);
+    }
+    return date('M j', $s) . ' – ' . date('M j', $e);
+}
+
+// ───────────── visit ─────────────
+function section_visit(array $s, string $tpl, array $set): void
+{
+    $h = cafe_hours();
+    ?>
+    <section class="hs hs-visit tpl-<?= e($tpl) ?>" id="visit">
+        <div class="hs-inner">
+            <?php if ($tpl === 'compact'): ?>
+                <div class="visit-strip">
+                    <strong><?= e($s['heading'] ?: 'Visit Passion') ?></strong>
+                    <span><?= icon('clock') ?><?= e($h['text']) ?></span>
+                    <span><?= icon('pin') ?><?= e(setting('cafe_address')) ?></span>
+                    <span><?= icon('phone') ?><?= e(setting('cafe_phone')) ?></span>
+                </div>
+            <?php else: ?>
+            <div class="visit-grid">
+                <div class="visit-text">
+                    <?php section_head($s); ?>
+                    <p class="open-now <?= $h['is_open'] ? 'is-open' : '' ?>"><?= $h['is_open'] ? 'Open now' : 'Closed now' ?> · <?= e($h['text']) ?></p>
+                    <dl class="kv visit-kv">
+                        <dt>Address</dt><dd><?= e(setting('cafe_address')) ?></dd>
+                        <dt>Phone</dt><dd><a href="tel:<?= e(preg_replace('/\s+/', '', (string) setting('cafe_phone'))) ?>"><?= e(setting('cafe_phone')) ?></a></dd>
+                        <dt>E-mail</dt><dd><a href="mailto:<?= e(setting('cafe_email')) ?>"><?= e(setting('cafe_email')) ?></a></dd>
+                        <dt>Delivery</dt><dd>Free to any room inside La Rose Noire. <?= money_short(setting('delivery_fee_outside', 49)) ?> anywhere else in Pampanga (orders from <?= money_short(setting('delivery_min_outside', 250)) ?>).</dd>
+                    </dl>
+                    <a class="btn btn-primary" href="<?= e(order_link()) ?>">Order online</a>
+                </div>
+                <div class="visit-map">
+                    <?php $bld = setting('cafe_building', 'LRN1');
+                    $cafeRoom = null;
+                    foreach (lrn_map() as $b) {
+                        foreach ($b['code'] === $bld ? $b['rooms'] : [] as $r) {
+                            if (stripos($r['name'], 'passion') !== false) {
+                                $cafeRoom = $r['id'];
+                            }
+                        }
+                    }
+                    $bName = current(array_filter(lrn_map(), fn ($b) => $b['code'] === $bld))['name'] ?? 'La Rose Noire'; ?>
+                    <?= lrn_map_svg(lrn_map(), ['highlight' => $bld, 'static' => true, 'pin' => ['building' => $bld, 'room' => $cafeRoom, 'label' => 'Passion']]) ?>
+                    <p class="small muted">Passion is in <?= e($bName) ?> inside the La Rose Noire compound. Runners deliver to every room in both buildings.</p>
+                </div>
+            </div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── reviews ─────────────
+function section_reviews(array $s, string $tpl, array $set): void
+{
+    $types = section_types();
+    $count = $types['REVIEWS']['templates'][$tpl]['count'] ?? 3;
+    $reviews = home_reviews((int) ($set['min_rating'] ?? 4), $count);
+    if (!$reviews) {
+        return;
+    }
+    ?>
+    <section class="hs hs-reviews tpl-<?= e($tpl) ?>" id="reviews">
+        <div class="hs-inner">
+            <?php section_head($s); ?>
+            <div class="rev-grid rev-<?= e($tpl) ?>">
+                <?php foreach ($reviews as $r): ?>
+                <figure class="rev">
+                    <?= stars_html((int) $r['rating']) ?>
+                    <blockquote>“<?= e($r['comment']) ?>”</blockquote>
+                    <figcaption><strong><?= e($r['name']) ?></strong> · <?= e($r['items']) ?></figcaption>
+                </figure>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+    <?php
+}
+
+// ───────────── gallery ─────────────
+function section_gallery(array $s, string $tpl, array $set): void
+{
+    $photos = gallery_photos();
+    if (!$photos) {
+        return;
+    }
+    ?>
+    <section class="hs hs-gallery tpl-<?= e($tpl) ?>" id="gallery">
+        <div class="hs-inner">
+            <?php section_head($s); ?>
+            <div class="gal gal-<?= e($tpl) ?>">
+                <?php foreach ($photos as $ph): ?>
+                <figure><img src="<?= e(url($ph['image_path'])) ?>" alt="<?= e($ph['caption'] ?? '') ?>" loading="lazy"><?php if ($ph['caption']): ?><figcaption><?= e($ph['caption']) ?></figcaption><?php endif; ?></figure>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+    <?php
+}
+

@@ -1,0 +1,60 @@
+<?php
+/**
+ * App configuration.
+ *
+ * DATA_SOURCE decides where data comes from:
+ *   'mock'  — the JSON snapshot in data/ (what this static build uses, no database needed)
+ *   'mssql' — Microsoft SQL Server through connection/db.php (after running database/schema.sql + seed.sql)
+ *
+ * Keep real passwords and PayMongo secret keys out of Git: copy this file's values into
+ * connection/config_staging.php (ignored by .gitignore) and they will override these.
+ */
+
+define('APP_NAME', 'La Rose Noire Passion');
+define('APP_SHORT_NAME', 'Passion');
+define('APP_TIMEZONE', 'Asia/Manila');
+
+
+// Leave empty to auto-detect (works for http://localhost/lrn-passion/ and the PHP built-in server).
+define('BASE_URL_OVERRIDE', '');
+
+// Microsoft SQL Server (used when DATA_SOURCE = 'mssql').
+// The project lives in the LRNPH_OJT database; its tables are named lrnpassion_<name>.
+// Put the real password in connection/config_staging.php (see config_staging.example.php), never here.
+$DB_CONFIG = [
+    'server'   => '10.2.0.167',      // add ,1433 if the server uses another port
+    'database' => 'LRNPH_OJT',
+    'username' => 'lrnph_ojt',
+    'password' => '',
+    // ODBC Driver 18 encrypts the connection and checks the server's certificate; the company server's
+    // certificate isn't from a public authority, so trust it (inside the company network only).
+    'options'  => 'Encrypt=1;TrustServerCertificate=1',
+];
+
+// PayMongo (test keys start with pk_test_ / sk_test_). Webhook secret starts with whsec_.
+$PAYMONGO_CONFIG = [
+    // Leave these empty here; put the real keys in config_staging.php.
+    'public_key'     => '',
+    'secret_key'     => '',
+    'webhook_secret' => '',
+    'api_base'       => 'https://api.paymongo.com/v1',
+];
+
+// Local settings: config_staging.php (an empty one is skipped; the old name, config.local.php, still works on its own)
+if (is_file(__DIR__ . '/config_staging.php') && filesize(__DIR__ . '/config_staging.php') > 0) {
+    require __DIR__ . '/config_staging.php';
+} elseif (is_file(__DIR__ . '/config.local.php')) {
+    require __DIR__ . '/config.local.php';
+}
+
+// 'mock' unless config_staging.php says otherwise
+if (!defined('DATA_SOURCE')) {
+    define('DATA_SOURCE', 'mock');
+}
+
+// Google Maps JavaScript API key (enable Maps JavaScript API, Geocoding API and Places API for it).
+// Put it here or in config_staging.php as define('GOOGLE_MAPS_API_KEY', 'AIza...'); and restrict it to your domain.
+// While it is empty, the delivery step uses a built-in Pampanga address form instead of the live map.
+if (!defined('GOOGLE_MAPS_API_KEY')) {
+    define('GOOGLE_MAPS_API_KEY', '');
+}

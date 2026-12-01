@@ -1,0 +1,88 @@
+/* ==========================================================================
+   Passion design tokens — black rose + La Rose Noire pink, café serif + clean UI sans
+   ========================================================================== */
+@font-face {
+  font-family: "Lora";
+  src: url("../assets/fonts/Lora-Variable.woff") format("woff");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Lora";
+  src: url("../assets/fonts/Lora-Italic-Variable.woff") format("woff");
+  font-weight: 400 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("../assets/fonts/DMSans-Variable.woff") format("woff");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* color */
+  --noir: #1e0a12;          /* black rose: sidebar, board, headings */
+  --noir-2: #2d1520;        /* raised surface on noir */
+  --noir-3: #43202f;        /* lines on noir */
+  --rose: #d63f78;          /* La Rose Noire pink: primary actions */
+  --rose-deep: #b02a5f;     /* pink text on light backgrounds, pressed */
+  --rose-soft: #f4b6cc;     /* pink on noir */
+  --blush: #fbe4ec;         /* selection and highlights */
+  --petal: #fdf6f8;         /* public page background */
+  --canvas: #f7f3f4;        /* app background */
+  --paper: #ffffff;
+  --line: #ebdfe3;
+  --line-strong: #d8c5cc;
+  --ink: #241219;
+  --ink-2: #5d4851;
+  --ink-3: #8b7780;
+  --crust: #a9682a;         /* baked goods accent */
+  --crust-soft: #f6e7d6;
+  --tile: #f5eeea;          /* behind product photos */
+
+  --ok: #2d7a55;
+  --ok-soft: #e1f1e8;
+  --warn: #9a6a0e;
+  --warn-soft: #f8edd3;
+  --bad: #ad2d47;
+  --bad-soft: #f8e1e6;
+  --info: #3d6aa3;
+  --info-soft: #e3ebf6;
+
+  /* colour conditioning: green always means add / go in, red always means take away / leave */
+  --go: #1b8048;
+  --go-deep: #136637;
+  --go-soft: #def2e6;
+  --stop: #c42f3f;
+  --stop-soft: #fbe3e6;
+  --stop-on-dark: #ff7584;
+
+  /* type */
+  --font-display: "Lora", Georgia, "Times New Roman", serif;
+  --font-ui: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-14: 0.875rem;
+  --fs-15: 0.9375rem;
+  --fs-17: 1.0625rem;
+  --fs-20: 1.25rem;
+  --fs-24: 1.5rem;
+  --fs-30: 1.875rem;
+  --fs-38: 2.375rem;
+  --fs-48: 3rem;
+  --fs-60: 3.75rem;
+
+  /* shape */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+  --shadow-pop: 0 12px 32px rgba(36, 18, 25, 0.16), 0 2px 6px rgba(36, 18, 25, 0.08);
+  --ring: 0 0 0 3px rgba(214, 63, 120, 0.28);
+
+  --sidebar-w: 248px;
+}

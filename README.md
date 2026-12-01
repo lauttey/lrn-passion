@@ -1,2 +1,161 @@
-# lrn-passion
-Cafe ordering and management system for La Rose Noire Passion cafe.
+# La Rose Noire Passion (v2)
+
+Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Trainers (admins) grade shifts, build the home page, manage the menu and users, and read the analytics.
+
+This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 40 tables.
+
+## Install with XAMPP
+
+1. Delete or rename your old `C:\xampp\htdocs\asencio_projects\lrn-passion` folder. **Replace, don't merge**: v2 removed and renamed many files.
+2. Unzip this file into `C:\xampp\htdocs\asencio_projects\`. You should end up with `asencio_projects\lrn-passion\index.php` (not `lrn-passion\lrn-passion`).
+3. Start **Apache** in the XAMPP Control Panel. MySQL is not needed.
+4. Open <http://localhost/asencio_projects/lrn-passion/>.
+
+Every demo account uses the password **`passion123`**. The sign-in page has one-click buttons for them.
+
+| Account | E-mail | Roles | Try |
+|---|---|---|---|
+| Customer | `customer@passion.test` | Customer | Order page, cart wizard, LRN map delivery, PayMongo, My orders, chat, rating |
+| New customer | `grace.yu@mail.test` | Customer | A first order |
+| Scholar | `staff@passion.test` | Customer + Staff | Orders board, POS, Inventory, Schedule, View my schedule |
+| Trainer | `trainer@passion.test` | Admin | Analytics, Schedule & grades, Home page, Menu, Users, Settings, Activity log |
+| Admin | `admin@passion.test` | Admin | Same as trainer |
+| Staff + Admin | `bea.navarro@passion.test` | Staff + Admin | Every page; her own schedule from Schedule & grades |
+
+Tip: open the customer in one browser and the scholar in another (or a private window). A new online order appears on the Orders board within a few seconds, and chat messages go both ways.
+
+## Roles and pages
+
+One account can hold several roles (role stacking). The navigation panel on the left lists the pages of every role the account has; its burger button shrinks it to icons, and on phones it becomes a slide-in menu.
+
+| Role | Pages |
+|---|---|
+| Customer | **Order** (featured first, then categories; cart pop-up that continues into the ordering wizard), **My orders** (cards with progress, order details with chat, Rate), My account |
+| Staff | **Orders** board, **POS** (walk-in and phone orders through the same wizard), **Order history** (also open to admins), **Inventory** (batches with expiry dates), **Schedule** (café calendar and View my schedule) |
+| Admin | **Analytics**, **Schedule & grades**, **Home page** builder, **Menu**, **Users**, **Settings**, **Activity log** |
+
+Signing in or tapping **Order online** goes to the Order page for customers, Analytics for admins, and the POS for staff without the Customer role. Customers create their own accounts; admins create Staff and Admin accounts, or add those roles to an existing customer, on **Users**. Page access is defined in `PAGES` in `auth/auth.php`.
+
+## Orders
+
+**Order placed → Preparing → Out for delivery / Ready for pickup / Ready to serve → Complete → Rated** (rating is optional). Orders can also be **Cancelled**: by the customer while still *Order placed*, by staff until it is ready (with a reason the customer sees). Cancelled orders put their pieces back in stock.
+
+- **Cash**: the order is placed right away; for pickup and delivery the payment is collected when the order is handed over (the order pop-up on the board reminds the scholar how much to collect).
+- **PayMongo**: the order waits as *Waiting for payment* and becomes *Order placed* only when PayMongo confirms the payment.
+- **Delivery inside La Rose Noire**: the customer picks a building on the compound map, then a room pin, and types the department. The building and room drop-downs and the map always match. Free by default.
+- **Delivery in Pampanga**: a Google map pin, checked to be inside Pampanga. ₱49 by default, with a minimum order. Fees and switches are in **Settings**.
+- **Orders board**: four columns (Order placed, Preparing, Ready / out for delivery, Done today), each scrolling on its own. A ticket shows only the order number, how long ago it came in and a chat button with the unread count; clicking the ticket opens the whole order in a pop-up with the next step, cancel, receipt, chat and the items.
+- **Order history**: every finished order (complete, rated or cancelled) from online and the POS, newest first and grouped by day, one card each with the time, type, who rang it up, items, payment and total. Filter by dates, online or POS, order type, outcome, or search by number, name or phone; the totals for the filter show at the top. A card opens the same order pop-up.
+- **Chat**: each order has a text chat between the customer and any number of staff, saved with the order. Customers open it from the chat button on an order in **My orders** (on the card or on the order itself), which pops the chat up with an unread count on the button. Staff open the same pop-up chat from the chat button on a ticket on the board, or from the order pop-up on the board or in Order history.
+- **Receipts**: every order has a PDF receipt (*Receipt* to view it, the download button to save it). Customers get them from **My orders** and the order-placed screen; staff from the order pop-up (board and Order history) and the POS after ringing up, as a *staff copy* that also shows who printed it. Paid orders say *Receipt*, unpaid ones *Order summary*, cancelled ones *Cancelled order*; all are marked as not an official receipt. The PDF is drawn by `includes/receipt.php` with the small writer in `includes/pdf.php`, using the fonts in `assets/pdf/` (made by `tools/pdf_assets.py`, which also adds the peso sign DM Sans lacks).
+
+## Inventory
+
+Baked goods are stocked in **batches** with expiry dates (made-to-order drinks and dishes have no stock; staff switch them on or off for the day).
+
+| Stock | Customers see |
+|---|---|
+| Ready pieces that have not expired | **Available** |
+| Only frozen pieces | **Takes longer** (baked to order, plus the product's bake minutes) |
+| Nothing left, or switched off today | **Unavailable**: gray photo and "(Unavailable)" |
+
+Orders take ready stock first (soonest expiry), then frozen pieces, and the order pop-up on the board says "Bake N from frozen" next to the item. On **Inventory** staff log a batch (into the freezer or ready), bake pieces from a frozen batch into a new ready batch, write off wasted or expired pieces, correct a count, and archive used-up batches. Every change is a movement in **Stock movements**.
+
+## Schedule and grades
+
+The café schedule shows the week with days as columns and staff as rows; each cell has the shift and the day's stations (a scholar can have several). **View my schedule** shows only your week, your grades and training progress. On **Schedule & grades** admins click an empty day to assign a shift and stations or mark leave, click a day to change it, and press **Rate** on a finished shift to give a 0–100 grade with remarks. Days on leave have no Rate button.
+
+## Home page builder
+
+**Home page** lists the sections in page order with a live preview at desktop, tablet and phone width. Sections: Carousel, Featured products, Full menu, About us, Events, Visit us, Reviews and Gallery, **one of each**. Each has ready-made designs (for example Featured: two large, three cards, four cards, spotlight, six small). Inside each section you manage its content:
+
+- **Carousel** slides: photo, video (upload an MP4/WebM or paste a YouTube or MP4 link) or a product, with up to three buttons, an animation (fade, slide, zoom, slow pan), text position, shade and seconds on screen.
+- **Featured products**: pick products, give each a tagline and import your own photo. They also lead the customer Order page.
+- **Full menu**: only the design changes; the items come from **Menu** and availability from **Inventory**.
+- **About us** (story, photo, three numbers), **Events** (past events hide themselves), **Gallery** photos, **Reviews** (from customers who allowed it when rating), **Visit us** (hours and address from **Settings**).
+
+Uploads are saved in `assets/uploads/`, which must be writable. Photos can be up to 8 MB and videos up to 40 MB; for videos raise `upload_max_filesize` and `post_max_size` in `C:\xampp\php\php.ini` to at least `50M` and restart Apache.
+
+## Nothing is deleted
+
+Every remove is an archive: the row gets `archived_at`, leaves lists and menus, and keeps its history. Archived categories and products are restored from the bottom of **Menu**, users from **Users**, a removed home page section comes back with its content when the type is added again. The **Activity log** records every change with before and after values.
+
+## Google Maps (delivery pins)
+
+Without a key, the delivery step shows a list of Pampanga's 22 cities and towns plus an address field (the server still checks a box around the province). To turn on the live map:
+
+1. In Google Cloud, enable **Maps JavaScript API**, **Geocoding API** and **Places API**, and create an API key restricted to your site.
+2. Create `connection/config_staging.php` with `<?php define('GOOGLE_MAPS_API_KEY', 'AIza...');` (or set it in `connection/config.php`).
+
+The map then centers on the café, lets customers search or drop a pin, and refuses pins whose address is outside Pampanga.
+
+## The La Rose Noire compound map
+
+The compound map is the aerial photo `assets/images/lrn-aerial.jpg` with two buildings, LRN 1 (the L-shaped building by the road) and LRN 2. Their clickable outlines are rows in `lrn_buildings`: `map_points` holds the outline as x,y pairs in percent of the photo, and `map_x`, `map_y`, `map_w`, `map_h` the box the map zooms to. The 21 rooms in `lrn_rooms` are **placeholders**: their pins (`pin_x`, `pin_y`, percent of the building's box) are placed at random inside each outline until the real floor plans arrive. Change them in `tools/seed.py` (`BUILDINGS`, `ROOMS`) and run `bash tools/build.sh`, or edit the tables in SQL Server. The café's building is a setting (Settings → Café details → Building) and is highlighted with a Passion marker on the home page's Visit section. The drawing is made by `lrn_map_svg()` in `components/ui.php` and `scripts/lrn-map.js`.
+
+## PayMongo
+
+- **Online orders** use PayMongo's hosted checkout. In this mock, `pages/customer/pay.php` stands in for PayMongo so the flow works offline; it can simulate a paid or a declined payment.
+- **POS** shows a QR Ph code and waits for PayMongo. With no keys set, a test button acts as PayMongo and confirms the payment.
+- **Going live**: put your keys and webhook secret in `connection/config_staging.php` (`$PAYMONGO_CONFIG`), replace the stand-in URL in `paymongo_checkout_url()` (`includes/actions.php`) with a call to `POST /v1/checkout_sessions`, and register `api/webhooks/paymongo.php` for `checkout_session.payment.paid` in the PayMongo dashboard. The webhook checks the `Paymongo-Signature` header, so it needs a public HTTPS address, not localhost. Settings → Connections shows whether keys are set.
+
+## Demo data
+
+`data/mock-db.json` is a snapshot of four weeks of trading. On first load it is copied to `data/runtime/` with the dates moved to today, and everything you do is saved there. To start over use **Settings → Demo data → Reset demo data**, or delete `data/runtime/mock-db.runtime.json`. When you unzip a newer version over the folder, the app notices the new snapshot and rebuilds its copy by itself (your test orders are cleared).
+
+## SQL Server
+
+**Table names.** Every table in SQL Server is named `<system>_<data>`: `lrnpassion_products`, `lrnpassion_users`, `lrnpassion_orders` and so on (views too: `lrnpassion_vw_daily_sales`). Use this scheme for any table you add. The PHP code and the mock data use the short name after the prefix; `sql_table('products')` in `connection/db.php` returns the real name, and the prefix is set once in `tools/model.py` (`TABLE_PREFIX`).
+
+- `docs/erd/lrn-passion-erd.pdf`: the ERD. Page 1 is the whole database on one sheet, grouped by module; the next pages zoom into each module (with a short verb on each line). Also `lrn-passion-erd.png`, `lrn-passion-erd.svg` and one `erd-<module>.svg` per module.
+- `docs/data-dictionary.md`: every table and column.
+- `database/schema.sql` and `database/seed.sql`: run them in SSMS (F5), schema first.
+
+`bash tools/build.sh` regenerates all of these from `tools/model.py`. Drawing the ERD needs Python with `playwright` and `pypdf`, Google Chrome, and `npm install elkjs` inside `tools/`; without them the build skips the ERD and keeps the current one.
+
+**Where it lives.** The project uses only the **LRNPH_OJT** database on the company SQL Server (10.2.0.167). Its tables sit in LRNPH_OJT's Tables folder next to other projects' tables, which is why every name starts with `lrnpassion_`. `schema.sql` only ever creates or drops `lrnpassion_` tables and views.
+
+**Connecting XAMPP to it**
+
+1. Install the **Microsoft ODBC Driver 18 for SQL Server** (x64) on the PC that runs XAMPP.
+2. Download **Microsoft Drivers for PHP for SQL Server 5.12** (5.13 no longer supports PHP 8.2). Run the download to extract it, copy `php_pdo_sqlsrv_82_ts_x64.dll` and `php_sqlsrv_82_ts_x64.dll` into `C:\xampp\php\ext`, and add to `C:\xampp\php\php.ini`:
+   ```
+   extension=php_pdo_sqlsrv_82_ts_x64.dll
+   extension=php_sqlsrv_82_ts_x64.dll
+   ```
+   Restart Apache in the XAMPP Control Panel.
+3. Copy `connection/config_staging.example.php` to `connection/config_staging.php` and put the `lrnph_ojt` password in it (this file is ignored by Git).
+4. In SSMS, open `database/schema.sql`, make sure **LRNPH_OJT** is the database in the toolbar, press **F5**; then the same with `database/seed.sql`.
+5. Check it from a Command Prompt: `C:\xampp\php\php.exe C:\xampp\htdocs\asencio_projects\lrn-passion\connection\check.php`. It tells you which step is missing, or lists the `lrnpassion_` tables with their row counts.
+6. Add `define('DATA_SOURCE', 'mssql');` to `config_staging.php`. Every page then reads and saves LRNPH_OJT through `connection/sql_store.php`; remove the line to go back to the demo data.
+
+## Folder structure
+
+```
+lrn-passion/
+├── index.php              public home page (sections from the Home page builder)
+├── auth/                  sign in, sign up, sign out, roles and page access (auth.php)
+├── pages/customer/        order.php, orders.php (My orders + order details), pay.php (PayMongo stand-in)
+├── pages/staff/           orders.php (board), history.php (order history), pos.php, inventory.php, schedule.php
+├── pages/admin/           analytics, schedule (grades), home (builder), menu, users, settings, activity
+├── pages/account.php      profile, roles, scholar details
+├── api/                   JSON endpoints (POST + CSRF): orders, pos, queue, chat, inventory, schedule,
+│                          home, menu, users, settings, upload, payments, webhooks/paymongo.php
+├── components/            layout (app-start/end, public header/footer), order wizard, order detail, chat,
+│                          board, schedule grid, home page sections, UI helpers
+├── includes/              bootstrap, helpers, queries.php (reads), actions.php (writes), site_templates.php
+├── scripts/               app.js, cart.js, wizard.js, chat.js, lrn-map.js, gmap.js, charts.js, home.js, pages/*.js
+├── styles/                tokens.css, base.css, app.css, public.css
+├── assets/                fonts, images, product photos, media (demo video), uploads/
+├── connection/            config.php, db.php (SQL Server), mock_store.php (demo data), schema_map.php
+├── data/                  mock-db.json; runtime/ holds the working copy
+├── database/              schema.sql, seed.sql
+├── docs/                  ERD and data dictionary
+└── tools/                 model.py → build.sh regenerates the SQL, ERD, dictionary and demo data
+```
+
+Everything works on desktop, tablet and phone widths.
+
+## Deploying
+
+Upload the folder to the web root except `data/runtime/` and `tools/out/`. The web server must be able to write to `data/runtime/` (demo data) and `assets/uploads/`. The `.htaccess` files block browser access to `data/`, `connection/`, `includes/`, `components/`, `database/` and `tools/`.

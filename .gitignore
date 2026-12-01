@@ -1,0 +1,17 @@
+# demo data written while the app runs (recreated from data/mock-db.json)
+data/runtime/
+
+# local secrets: database password, PayMongo keys
+connection/config_staging.php
+connection/config.local.php
+
+# generator scratch output
+tools/out/
+
+# editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

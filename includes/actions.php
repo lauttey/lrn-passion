@@ -1,0 +1,1611 @@
+<?php
+/**
+ * Writes. Each function validates its input, then changes the data inside one Store transaction
+ * (one SQL transaction when switched to SQL Server) and writes an audit entry.
+ * Nothing is ever deleted: "remove" means archive (archived_at), and archived rows can be restored.
+ */
+
+/** An error the user can fix; the message is shown on screen. */
+class UserError extends RuntimeException
+{
+}
+
+function fail(string $message): void
+{
+    throw new UserError($message);
+}
+
+function clean_text($v, int $max = 255): string
+{
+    $v = trim(preg_replace('/\s+/u', ' ', (string) ($v ?? '')));
+    return mb_substr($v, 0, $max);
+}
+
+function clean_phone($v): string
+{
+    $v = trim((string) $v);
+    $digits = preg_replace('/\D/', '', $v);
+    if (strlen($digits) < 10 || strlen($digits) > 13) {
+        fail('Enter a mobile number with 11 digits, like 0917 555 0100.');
+    }
+    return mb_substr($v, 0, 20);
+}
+
+function require_password_rules(string $pw): void
+{
+    if (strlen($pw) < 8 || !preg_match('/[A-Za-z]/', $pw) || !preg_match('/\d/', $pw)) {
+        fail('Use at least 8 characters with a letter and a number.');
+    }
+}
+
+function email_taken(string $email, ?int $exceptId = null): bool
+{
+    foreach (rows('users') as $u) {
+        if (strtolower($u['email']) === strtolower($email) && (int) $u['user_id'] !== (int) $exceptId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function role_id_of(string $code): int
+{
+    return (int) (row_by('roles', 'role_code', $code)['role_id'] ?? 0);
+}
+
+// ───────────────────────────── account ─────────────────────────────
+
+function signup_customer(array $in): array
+{
+    $first = clean_text($in['first_name'] ?? '', 50);
+    $last = clean_text($in['last_name'] ?? '', 50);
+    $email = strtolower(clean_text($in['email'] ?? '', 150));
+    $pw = (string) ($in['password'] ?? '');
+    if ($first === '' || $last === '') {
+        fail('Enter your first and last name.');
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        fail('Enter a valid e-mail address.');
+    }
+    if (email_taken($email)) {
+        fail('That e-mail already has an account. Sign in instead.');
+    }
+    $phone = clean_phone($in['contact_number'] ?? '');
+    require_password_rules($pw);
+    if ($pw !== (string) ($in['password_confirm'] ?? '')) {
+        fail('The two passwords don\'t match.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($first, $last, $email, $phone, $pw) {
+        $u = $tx->insert('users', ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone,
+            'password_hash' => password_hash($pw, PASSWORD_DEFAULT), 'account_status' => 'ACTIVE', 'created_by' => null]);
+        $tx->insert('user_roles', ['user_id' => $u['user_id'], 'role_id' => role_id_of('CUSTOMER'), 'assigned_by' => null, 'assigned_at' => now()]);
+        audit_tx($tx, 'CREATE', 'Account', 'users', $u['user_id'], "{$first} {$last} signed up", null, ['email' => $email], (int) $u['user_id']);
+        return $u;
+    });
+}
+
+function save_profile(array $me, array $in): void
+{
+    $first = clean_text($in['first_name'] ?? '', 50);
+    $last = clean_text($in['last_name'] ?? '', 50);
+    if ($first === '' || $last === '') {
+        fail('Enter your first and last name.');
+    }
+    $phone = clean_phone($in['contact_number'] ?? '');
+    $pw = (string) ($in['new_password'] ?? '');
+    if ($pw !== '') {
+        if (!password_verify((string) ($in['current_password'] ?? ''), $me['password_hash'])) {
+            fail('Your current password is not right.');
+        }
+        require_password_rules($pw);
+    }
+    Store::transaction(function (StoreTx $tx) use ($me, $first, $last, $phone, $pw) {
+        $changes = ['first_name' => $first, 'last_name' => $last, 'contact_number' => $phone, 'updated_at' => now()];
+        if ($pw !== '') {
+            $changes['password_hash'] = password_hash($pw, PASSWORD_DEFAULT);
+        }
+        [$old, $new] = diff_rows($me, $changes);
+        $tx->update('users', ['user_id' => $me['user_id']], $changes);
+        audit_tx($tx, 'UPDATE', 'Account', 'users', $me['user_id'], full_name($me) . ' updated their account' . ($pw !== '' ? ' and password' : ''), $old, $new);
+    });
+}
+
+function read_notifications(int $userId): void
+{
+    Store::transaction(function (StoreTx $tx) use ($userId) {
+        $tx->update('notifications', fn ($n) => (int) $n['user_id'] === $userId && !(int) $n['is_read'], ['is_read' => 1]);
+    });
+}
+
+function notify_tx(StoreTx $tx, int $userId, ?int $orderId, string $title, string $message): void
+{
+    $tx->insert('notifications', ['user_id' => $userId, 'order_id' => $orderId, 'title' => mb_substr($title, 0, 100),
+        'message' => mb_substr($message, 0, 255), 'is_read' => 0, 'created_at' => now()]);
+}
+
+// ───────────────────────────── cart pricing & stock ─────────────────────────────
+
+/**
+ * Check every cart line against the live menu and stock, and price it.
+ * Line: { product_id, size_id?, addon_ids[], qty, note? }. Returns priced lines.
+ */
+function price_cart(array $lines): array
+{
+    $cat = catalog();
+    if (!$lines) {
+        fail('Your cart is empty.');
+    }
+    $need = [];
+    $out = [];
+    foreach ($lines as $l) {
+        $pid = (int) ($l['product_id'] ?? 0);
+        $qty = (int) ($l['qty'] ?? 0);
+        $p = $cat[$pid] ?? null;
+        if (!$p) {
+            fail('One of the items is no longer on the menu. Remove it from the cart.');
+        }
+        if ($qty < 1 || $qty > 50) {
+            fail("Choose between 1 and 50 of {$p['product_name']}.");
+        }
+        if ($p['availability']['code'] === 'UNAVAILABLE') {
+            fail("{$p['product_name']} is unavailable right now. Remove it from the cart.");
+        }
+        $size = null;
+        if ($p['sizes']) {
+            $size = current(array_filter($p['sizes'], fn ($s) => (int) $s['size_id'] === (int) ($l['size_id'] ?? 0))) ?: null;
+            if (!$size) {
+                $size = current(array_filter($p['sizes'], fn ($s) => (int) $s['is_default'])) ?: $p['sizes'][0];
+            }
+        }
+        $chosen = array_map('intval', (array) ($l['addon_ids'] ?? []));
+        $addons = [];
+        foreach ($p['addon_groups'] as $g) {
+            $picked = array_values(array_filter($g['options'], fn ($a) => in_array((int) $a['addon_id'], $chosen, true)));
+            if ((int) $g['is_required'] && !$picked) {
+                fail("Choose a {$g['group_name']} for {$p['product_name']}.");
+            }
+            if ($g['selection_type'] === 'SINGLE' && count($picked) > 1) {
+                $picked = [$picked[0]];
+            }
+            if ($g['max_selections'] && count($picked) > (int) $g['max_selections']) {
+                fail("Pick up to {$g['max_selections']} {$g['group_name']} for {$p['product_name']}.");
+            }
+            $addons = array_merge($addons, $picked);
+        }
+        $unit = (float) $p['base_price'] + ($size ? (float) $size['price_adjustment'] : 0) + array_sum(array_map(fn ($a) => (float) $a['price'], $addons));
+        $need[$pid] = ($need[$pid] ?? 0) + $qty;
+        $out[] = ['product' => $p, 'size' => $size, 'addons' => $addons, 'qty' => $qty, 'unit' => round($unit, 2),
+            'total' => round($unit * $qty, 2), 'note' => clean_text($l['note'] ?? '', 255) ?: null];
+    }
+    foreach ($need as $pid => $q) {
+        $p = $cat[$pid];
+        if ($p['stock_mode'] === 'BATCHES' && $q > (int) $p['availability']['max']) {
+            $left = (int) $p['availability']['max'];
+            fail("Only {$left} {$p['product_name']} left. Lower the quantity in your cart.");
+        }
+    }
+    return $out;
+}
+
+/** Take stock for an order line: ready batches first (soonest expiry), then frozen. Returns pieces taken from frozen. */
+function take_stock_tx(StoreTx $tx, int $productId, int $qty, int $orderItemId, ?int $by): int
+{
+    $now = now();
+    $batches = array_values(array_filter($tx->all('inventory_batches'), fn ($b) => (int) $b['product_id'] === $productId && batch_sellable($b, $now)));
+    usort($batches, fn ($a, $b) => [$a['batch_state'] === 'FROZEN', $a['expires_at']] <=> [$b['batch_state'] === 'FROZEN', $b['expires_at']]);
+    $need = $qty;
+    $frozen = 0;
+    foreach ($batches as $b) {
+        if ($need <= 0) {
+            break;
+        }
+        $take = min($need, (int) $b['quantity_on_hand']);
+        move_stock_tx($tx, (int) $b['batch_id'], 'SOLD', -$take, $by, $orderItemId);
+        $need -= $take;
+        if ($b['batch_state'] === 'FROZEN') {
+            $frozen += $take;
+        }
+    }
+    if ($need > 0) {
+        fail('Someone just ordered the last pieces. Check your cart and try again.');
+    }
+    return $frozen;
+}
+
+function move_stock_tx(StoreTx $tx, int $batchId, string $type, int $change, ?int $by, ?int $orderItemId = null, ?string $remarks = null): void
+{
+    $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
+    $new = (int) $b['quantity_on_hand'] + $change;
+    if ($new < 0) {
+        fail("Batch {$b['batch_code']} only has {$b['quantity_on_hand']} left.");
+    }
+    $tx->update('inventory_batches', ['batch_id' => $batchId], ['quantity_on_hand' => $new]);
+    $tx->insert('inventory_movements', ['batch_id' => $batchId, 'movement_type' => $type, 'quantity_change' => $change,
+        'order_item_id' => $orderItemId, 'performed_by' => $by, 'remarks' => $remarks, 'moved_at' => now()]);
+}
+
+/** Put stock back from a cancelled or unpaid order (unexpired batches only). */
+function return_stock_tx(StoreTx $tx, int $orderId, ?int $by, string $why): void
+{
+    $itemIds = array_map(fn ($i) => (int) $i['order_item_id'], $tx->where('order_items', ['order_id' => $orderId]));
+    $now = now();
+    foreach ($tx->all('inventory_movements') as $m) {
+        if ($m['movement_type'] !== 'SOLD' || !in_array((int) $m['order_item_id'], $itemIds, true)) {
+            continue;
+        }
+        $b = $tx->find('inventory_batches', ['batch_id' => $m['batch_id']]);
+        if ($b && $b['expires_at'] > $now) {
+            move_stock_tx($tx, (int) $m['batch_id'], 'RETURNED', -(int) $m['quantity_change'], $by, (int) $m['order_item_id'], $why);
+        }
+    }
+}
+
+function next_order_number(StoreTx $tx): string
+{
+    $prefix = setting('order_prefix', 'PSN') . '-' . date('ymd') . '-';
+    $n = 0;
+    foreach ($tx->all('orders') as $o) {
+        if (str_starts_with($o['order_number'], $prefix)) {
+            $n = max($n, (int) substr($o['order_number'], strlen($prefix)));
+        }
+    }
+    return $prefix . str_pad((string) ($n + 1), 4, '0', STR_PAD_LEFT);
+}
+
+// ───────────────────────────── placing orders ─────────────────────────────
+
+/**
+ * Validate the wizard's details step. Returns [first, last, phone, type, delivery|null, fee].
+ * delivery: area MAP (pin in Pampanga) or LRN (room + department).
+ */
+function check_order_details(array $in, float $subtotal): array
+{
+    $first = clean_text($in['first_name'] ?? '', 50);
+    $last = clean_text($in['last_name'] ?? '', 50);
+    if ($first === '' || $last === '') {
+        fail('Enter the first and last name for the order.');
+    }
+    $phone = clean_phone($in['contact_number'] ?? '');
+    $type = $in['order_type'] ?? '';
+    if (!in_array($type, ['DINE_IN', 'PICKUP', 'DELIVERY'], true)) {
+        fail('Choose dine in, pick up or delivery.');
+    }
+    $delivery = null;
+    $fee = 0.0;
+    if ($type === 'DELIVERY') {
+        $d = (array) ($in['delivery'] ?? []);
+        $area = $d['area'] ?? '';
+        if ($area === 'LRN') {
+            if (!(int) setting('delivery_lrn_enabled', 1)) {
+                fail('Delivery inside La Rose Noire is paused right now.');
+            }
+            $room = room_full((int) ($d['room_id'] ?? 0));
+            if (!$room || !empty($room['archived_at'])) {
+                fail('Choose the building and room inside La Rose Noire.');
+            }
+            $dept = clean_text($d['department'] ?? '', 100);
+            if ($dept === '') {
+                fail('Type your department so the runner knows who to look for.');
+            }
+            $delivery = ['delivery_area' => 'LRN', 'room_id' => (int) $room['room_id'], 'department' => $dept,
+                'address_text' => $room['building']['building_name'] . ', ' . $room['room_name'] . ' (' . $room['floor_label'] . ')',
+                'city' => null, 'latitude' => null, 'longitude' => null, 'landmark' => clean_text($d['landmark'] ?? '', 255) ?: null];
+            $fee = (float) setting('delivery_fee_lrn', 0);
+        } elseif ($area === 'MAP') {
+            if (!(int) setting('delivery_outside_enabled', 1)) {
+                fail('Deliveries outside La Rose Noire are paused right now.');
+            }
+            $lat = (float) ($d['latitude'] ?? 0);
+            $lng = (float) ($d['longitude'] ?? 0);
+            $city = clean_text($d['city'] ?? '', 40);
+            $places = pampanga_places();
+            if (!$lat || !$lng) {
+                fail('Pin your delivery spot on the map.');
+            }
+            if (($city !== '' && !isset($places[$city])) || !in_pampanga_box($lat, $lng)) {
+                fail('We only deliver within Pampanga. Move the pin inside Pampanga or choose pickup.');
+            }
+            $addr = clean_text($d['address'] ?? '', 255);
+            if ($addr === '') {
+                fail('Type the house number and street so the runner can find you.');
+            }
+            $min = (float) setting('delivery_min_outside', 0);
+            if ($subtotal < $min) {
+                fail('Deliveries outside La Rose Noire start at ' . money_short($min) . '. Add a little more or choose pickup.');
+            }
+            $delivery = ['delivery_area' => 'MAP', 'room_id' => null, 'department' => null, 'address_text' => $addr,
+                'city' => $city ?: null, 'latitude' => round($lat, 6), 'longitude' => round($lng, 6),
+                'landmark' => clean_text($d['landmark'] ?? '', 255) ?: null];
+            $fee = (float) setting('delivery_fee_outside', 0);
+        } else {
+            fail('Choose where to deliver: a pin on the map or a room inside La Rose Noire.');
+        }
+    }
+    return [$first, $last, $phone, $type, $delivery, round($fee, 2)];
+}
+
+/**
+ * Place an order from the customer wizard (channel ONLINE) or the staff POS (WALK_IN / PHONE).
+ * Online + PayMongo waits in Awaiting payment (stock is held) until PayMongo confirms.
+ */
+function place_order(array $actor, array $in, string $channel): array
+{
+    $lines = price_cart((array) ($in['items'] ?? []));
+    $subtotal = round(array_sum(array_column($lines, 'total')), 2);
+    [$first, $last, $phone, $type, $delivery, $fee] = check_order_details($in, $subtotal);
+    $method = $in['payment_method'] ?? '';
+    $isPos = $channel !== 'ONLINE';
+    if ($isPos) {
+        if (!in_array($channel, ['WALK_IN', 'PHONE'], true)) {
+            fail('Choose walk-in or phone order.');
+        }
+        if (!in_array($method, ['CASH', 'PAY_LATER', 'PAYMONGO'], true)) {
+            fail('Choose how the customer pays.');
+        }
+    } elseif (!in_array($method, ['CASH', 'PAYMONGO'], true)) {
+        fail('Choose cash or online payment.');
+    }
+    if ($method === 'PAYMONGO' && !(int) setting('online_payment_enabled', 1)) {
+        fail('Online payment is paused right now. Choose cash.');
+    }
+    $total = round($subtotal + $fee, 2);
+    $tendered = null;
+    if ($isPos && $method === 'CASH') {
+        $tendered = round((float) ($in['amount_tendered'] ?? 0), 2);
+        if ($tendered < $total) {
+            fail('The cash received is less than the total of ' . money($total) . '.');
+        }
+    }
+    $notes = clean_text($in['customer_notes'] ?? '', 500) ?: null;
+
+    return Store::transaction(function (StoreTx $tx) use ($actor, $channel, $isPos, $lines, $subtotal, $fee, $total, $first, $last, $phone, $type, $delivery, $method, $tendered, $notes) {
+        $now = now();
+        // PayMongo waits for confirmation on both sides: online checkout, or the QR Ph code shown at the POS
+        $awaiting = $method === 'PAYMONGO';
+        $statusCode = $awaiting ? 'AWAITING_PAYMENT' : 'PLACED';
+        $order = $tx->insert('orders', [
+            'order_number' => next_order_number($tx), 'customer_id' => $isPos ? null : $actor['user_id'], 'order_channel' => $channel,
+            'order_type' => $type, 'status_id' => status_id($statusCode), 'customer_first_name' => $first, 'customer_last_name' => $last,
+            'contact_number' => $phone, 'payment_status' => $awaiting ? 'PENDING' : 'UNPAID', 'subtotal' => $subtotal,
+            'delivery_fee' => $fee, 'total_amount' => $total, 'customer_notes' => $notes, 'taken_by' => $isPos ? $actor['user_id'] : null,
+            'placed_at' => $awaiting ? null : $now, 'created_at' => $now,
+        ]);
+        $oid = (int) $order['order_id'];
+        $frozenTotal = 0;
+        foreach ($lines as $l) {
+            $it = $tx->insert('order_items', [
+                'order_id' => $oid, 'product_id' => $l['product']['product_id'], 'size_id' => $l['size']['size_id'] ?? null,
+                'product_name' => $l['product']['product_name'], 'size_name' => $l['size']['size_name'] ?? null,
+                'unit_price' => $l['unit'], 'quantity' => $l['qty'], 'line_total' => $l['total'], 'from_frozen_qty' => 0,
+                'special_instructions' => $l['note'],
+            ]);
+            foreach ($l['addons'] as $a) {
+                $tx->insert('order_item_addons', ['order_item_id' => $it['order_item_id'], 'addon_id' => $a['addon_id'],
+                    'addon_name' => $a['addon_name'], 'addon_price' => $a['price']]);
+            }
+            if ($l['product']['stock_mode'] === 'BATCHES') {
+                $frozen = take_stock_tx($tx, (int) $l['product']['product_id'], $l['qty'], (int) $it['order_item_id'], $isPos ? (int) $actor['user_id'] : null);
+                if ($frozen) {
+                    $tx->update('order_items', ['order_item_id' => $it['order_item_id']], ['from_frozen_qty' => $frozen]);
+                    $frozenTotal += $frozen;
+                }
+            }
+        }
+        if ($delivery) {
+            $tx->insert('order_deliveries', $delivery + ['order_id' => $oid]);
+        }
+        $pay = $tx->insert('payments', [
+            'order_id' => $oid, 'payment_method' => $method === 'PAY_LATER' ? 'CASH' : $method,
+            'payment_channel' => $method === 'PAYMONGO' ? ($isPos ? 'qrph' : null) : null, 'amount' => $total,
+            'payment_status' => 'PENDING', 'created_at' => $now,
+        ]);
+        $checkoutUrl = null;
+        if ($awaiting) {
+            $session = 'cs_' . bin2hex(random_bytes(12));
+            $checkoutUrl = paymongo_checkout_url($session, $order);
+            $tx->update('payments', ['payment_id' => $pay['payment_id']], ['paymongo_checkout_session_id' => $session, 'checkout_url' => $checkoutUrl]);
+            $tx->insert('order_status_history', ['order_id' => $oid, 'status_id' => status_id('AWAITING_PAYMENT'), 'changed_by' => $actor['user_id'],
+                'remarks' => $isPos ? 'QR Ph code shown at the counter' : 'Waiting for PayMongo', 'changed_at' => $now]);
+        } else {
+            if ($isPos && $method === 'CASH') {
+                $tx->update('payments', ['payment_id' => $pay['payment_id']], [
+                    'payment_status' => 'PAID', 'paid_at' => $now, 'updated_at' => $now,
+                    'amount_tendered' => $tendered, 'change_given' => round($tendered - $total, 2), 'received_by' => $actor['user_id'],
+                ]);
+                $tx->update('orders', ['order_id' => $oid], ['payment_status' => 'PAID']);
+            }
+            $tx->insert('order_status_history', ['order_id' => $oid, 'status_id' => status_id('PLACED'), 'changed_by' => $actor['user_id'],
+                'remarks' => $isPos ? ($channel === 'PHONE' ? 'Phone order' : 'Rung up at the POS') : null, 'changed_at' => $now]);
+            if (!$isPos) {
+                notify_tx($tx, (int) $actor['user_id'], $oid, 'Order placed', "We got {$order['order_number']}. The scholars will start on it soon.");
+            }
+        }
+        if ($isPos) {
+            audit_tx($tx, 'CREATE', 'POS', 'orders', $oid, ($channel === 'PHONE' ? 'Phone' : 'Walk-in') . " order {$order['order_number']} rung up: " . money($total));
+        }
+        return ['order_id' => $oid, 'order_number' => $order['order_number'], 'total' => $total, 'checkout_url' => $isPos ? null : $checkoutUrl,
+            'qr_url' => $isPos ? $checkoutUrl : null,
+            'change' => $tendered !== null ? round($tendered - $total, 2) : null, 'from_frozen' => $frozenTotal,
+            'status' => $statusCode];
+    });
+}
+
+/**
+ * Where the customer pays. With real keys this would be the checkout_url returned by
+ * POST https://api.paymongo.com/v1/checkout_sessions; the mock uses a local stand-in page.
+ */
+function paymongo_checkout_url(string $session, array $order): string
+{
+    return url('pages/customer/pay.php?session=' . urlencode($session));
+}
+
+/**
+ * PayMongo's answer for a checkout session (from the webhook, or the mock pay page).
+ * Paid: the payment is recorded and the order becomes Order placed. Failed: the order keeps waiting.
+ */
+function confirm_paymongo(string $session, bool $paid, string $channel = 'gcash', ?string $failure = null): array
+{
+    return Store::transaction(function (StoreTx $tx) use ($session, $paid, $channel, $failure) {
+        $pay = $tx->find('payments', ['paymongo_checkout_session_id' => $session]);
+        if (!$pay) {
+            fail('That payment session was not found.');
+        }
+        $order = $tx->find('orders', ['order_id' => $pay['order_id']]);
+        if ($pay['payment_status'] === 'PAID') {
+            return ['order_id' => (int) $order['order_id'], 'already' => true];
+        }
+        if (status_code((int) $order['status_id']) !== 'AWAITING_PAYMENT') {
+            fail('This order is no longer waiting for payment.');
+        }
+        $now = now();
+        if (!$paid) {
+            $tx->update('payments', ['payment_id' => $pay['payment_id']], ['payment_status' => 'FAILED', 'failure_reason' => $failure ?: 'Payment was declined', 'updated_at' => $now]);
+            $tx->update('orders', ['order_id' => $order['order_id']], ['payment_status' => 'FAILED', 'updated_at' => $now]);
+            audit_tx($tx, 'PAYMENT', 'Orders', 'payments', $pay['payment_id'], "PayMongo payment failed for {$order['order_number']}", null, ['reason' => $failure], null);
+            return ['order_id' => (int) $order['order_id'], 'paid' => false];
+        }
+        $tx->update('payments', ['payment_id' => $pay['payment_id']], ['payment_status' => 'PAID', 'payment_channel' => $channel,
+            'paymongo_payment_id' => 'pay_' . bin2hex(random_bytes(10)), 'paid_at' => $now, 'updated_at' => $now]);
+        $tx->update('orders', ['order_id' => $order['order_id']], ['payment_status' => 'PAID', 'status_id' => status_id('PLACED'), 'placed_at' => $now, 'updated_at' => $now]);
+        $tx->insert('order_status_history', ['order_id' => $order['order_id'], 'status_id' => status_id('PLACED'), 'changed_by' => null,
+            'remarks' => 'PayMongo confirmed the payment', 'changed_at' => $now]);
+        if ($order['customer_id']) {
+            notify_tx($tx, (int) $order['customer_id'], (int) $order['order_id'], 'Payment received', "PayMongo confirmed your payment. {$order['order_number']} is placed.");
+        }
+        audit_tx($tx, 'PAYMENT', 'Orders', 'payments', $pay['payment_id'], 'PayMongo payment of ' . money($pay['amount']) . " received for {$order['order_number']}", null, null, null);
+        return ['order_id' => (int) $order['order_id'], 'paid' => true];
+    });
+}
+
+/** Start a new PayMongo attempt for an order that is still waiting for payment. */
+function retry_payment(array $me, int $orderId): string
+{
+    return Store::transaction(function (StoreTx $tx) use ($me, $orderId) {
+        $o = $tx->find('orders', ['order_id' => $orderId]);
+        if (!$o || (int) $o['customer_id'] !== (int) $me['user_id']) {
+            fail('That order was not found.');
+        }
+        if (status_code((int) $o['status_id']) !== 'AWAITING_PAYMENT') {
+            fail('This order is not waiting for payment.');
+        }
+        $session = 'cs_' . bin2hex(random_bytes(12));
+        $urlTo = paymongo_checkout_url($session, $o);
+        $tx->update('payments', fn ($p) => (int) $p['order_id'] === $orderId && $p['payment_status'] === 'PENDING', ['payment_status' => 'EXPIRED', 'updated_at' => now()]);
+        $tx->insert('payments', ['order_id' => $orderId, 'payment_method' => 'PAYMONGO', 'amount' => $o['total_amount'], 'payment_status' => 'PENDING',
+            'paymongo_checkout_session_id' => $session, 'checkout_url' => $urlTo, 'created_at' => now()]);
+        $tx->update('orders', ['order_id' => $orderId], ['payment_status' => 'PENDING']);
+        return $urlTo;
+    });
+}
+
+// ───────────────────────────── moving orders along ─────────────────────────────
+
+const NEXT_STATUS = ['PLACED' => 'PREPARING', 'PREPARING' => 'READY', 'READY' => 'COMPLETED'];
+
+function advance_order(array $staff, int $orderId): array
+{
+    return Store::transaction(function (StoreTx $tx) use ($staff, $orderId) {
+        $o = $tx->find('orders', ['order_id' => $orderId]);
+        if (!$o) {
+            fail('That order was not found.');
+        }
+        $code = status_code((int) $o['status_id']);
+        $next = NEXT_STATUS[$code] ?? null;
+        if (!$next) {
+            fail('This order has no next step.');
+        }
+        $now = now();
+        $changes = ['status_id' => status_id($next), 'updated_at' => $now];
+        $remark = null;
+        if ($next === 'READY') {
+            $remark = ready_label($o['order_type']);
+            if ($o['order_type'] === 'DELIVERY') {
+                $tx->update('order_deliveries', ['order_id' => $orderId], ['runner_id' => $staff['user_id'], 'dispatched_at' => $now]);
+            }
+        }
+        if ($next === 'COMPLETED') {
+            $changes['completed_at'] = $now;
+            $remark = ['DELIVERY' => 'Delivered', 'PICKUP' => 'Picked up', 'DINE_IN' => 'Served'][$o['order_type']];
+            if ($o['order_type'] === 'DELIVERY') {
+                $tx->update('order_deliveries', ['order_id' => $orderId], ['delivered_at' => $now]);
+            }
+            if ($o['payment_status'] !== 'PAID') {
+                // cash on pickup or delivery is collected when the order is handed over
+                $tx->update('payments', fn ($p) => (int) $p['order_id'] === $orderId && $p['payment_status'] === 'PENDING' && $p['payment_method'] === 'CASH',
+                    ['payment_status' => 'PAID', 'paid_at' => $now, 'updated_at' => $now, 'received_by' => $staff['user_id']]);
+                $changes['payment_status'] = 'PAID';
+            }
+        }
+        $tx->update('orders', ['order_id' => $orderId], $changes);
+        $tx->insert('order_status_history', ['order_id' => $orderId, 'status_id' => status_id($next), 'changed_by' => $staff['user_id'], 'remarks' => $remark, 'changed_at' => $now]);
+        if ($o['customer_id']) {
+            $titles = ['PREPARING' => ['Preparing your order', "{$o['order_number']} is being prepared."],
+                'READY' => [ready_label($o['order_type']), $o['order_type'] === 'DELIVERY' ? "{$o['order_number']} is on its way." : "{$o['order_number']} is ready at the counter."],
+                'COMPLETED' => ['Order complete', "Enjoy! You can rate {$o['order_number']} now."]];
+            notify_tx($tx, (int) $o['customer_id'], $orderId, $titles[$next][0], $titles[$next][1]);
+        }
+        audit_tx($tx, 'STATUS_CHANGE', 'Orders', 'orders', $orderId, "{$o['order_number']} moved to " . ($next === 'READY' ? ready_label($o['order_type']) : (statuses_by_id()[status_id($next)]['status_name'])));
+        return ['status' => $next];
+    });
+}
+
+/** Customers can cancel while the order is placed or waiting for payment; staff until it is out or ready. */
+function cancel_order(array $actor, int $orderId, string $side, string $reason): void
+{
+    $reason = clean_text($reason, 255);
+    Store::transaction(function (StoreTx $tx) use ($actor, $orderId, $side, $reason) {
+        $o = $tx->find('orders', ['order_id' => $orderId]);
+        if (!$o) {
+            fail('That order was not found.');
+        }
+        $code = status_code((int) $o['status_id']);
+        if ($side === 'CUSTOMER') {
+            if ((int) $o['customer_id'] !== (int) $actor['user_id']) {
+                fail('That order was not found.');
+            }
+            if (!in_array($code, ['AWAITING_PAYMENT', 'PLACED'], true)) {
+                fail('The scholars already started on this order, so it can\'t be cancelled here. Message the café in the chat.');
+            }
+        } else {
+            if (!in_array($code, ['AWAITING_PAYMENT', 'PLACED', 'PREPARING'], true)) {
+                fail('Only orders that are placed or being prepared can be cancelled.');
+            }
+            if ($reason === '') {
+                fail('Type the reason for cancelling. The customer will see it.');
+            }
+        }
+        $now = now();
+        return_stock_tx($tx, $orderId, (int) $actor['user_id'], 'Order cancelled');
+        $pays = $tx->where('payments', ['order_id' => $orderId]);
+        $refund = false;
+        foreach ($pays as $p) {
+            if ($p['payment_status'] === 'PAID') {
+                $tx->update('payments', ['payment_id' => $p['payment_id']], ['payment_status' => 'REFUNDED', 'updated_at' => $now]);
+                $refund = true;
+            } elseif ($p['payment_status'] === 'PENDING') {
+                $tx->update('payments', ['payment_id' => $p['payment_id']], ['payment_status' => $p['payment_method'] === 'PAYMONGO' ? 'EXPIRED' : 'FAILED', 'failure_reason' => 'Order cancelled', 'updated_at' => $now]);
+            }
+        }
+        $tx->update('orders', ['order_id' => $orderId], ['status_id' => status_id('CANCELLED'), 'cancelled_at' => $now, 'cancelled_by' => $actor['user_id'],
+            'cancel_reason' => $reason ?: 'Cancelled by the customer', 'payment_status' => $refund ? 'REFUNDED' : $o['payment_status'], 'updated_at' => $now]);
+        $tx->insert('order_status_history', ['order_id' => $orderId, 'status_id' => status_id('CANCELLED'), 'changed_by' => $actor['user_id'],
+            'remarks' => $reason ?: 'Cancelled by the customer', 'changed_at' => $now]);
+        if ($side === 'STAFF' && $o['customer_id']) {
+            notify_tx($tx, (int) $o['customer_id'], $orderId, 'Order cancelled', "{$o['order_number']} was cancelled: {$reason}" . ($refund ? ' Your payment will be refunded.' : ''));
+        }
+        audit_tx($tx, 'STATUS_CHANGE', 'Orders', 'orders', $orderId, "{$o['order_number']} cancelled" . ($reason ? ": {$reason}" : ''));
+    });
+}
+
+function rate_order(array $me, int $orderId, int $stars, string $comment, bool $showOnHome): void
+{
+    if ($stars < 1 || $stars > 5) {
+        fail('Choose from 1 to 5 stars.');
+    }
+    $comment = clean_text($comment, 500);
+    Store::transaction(function (StoreTx $tx) use ($me, $orderId, $stars, $comment, $showOnHome) {
+        $o = $tx->find('orders', ['order_id' => $orderId]);
+        if (!$o || (int) $o['customer_id'] !== (int) $me['user_id']) {
+            fail('That order was not found.');
+        }
+        if (status_code((int) $o['status_id']) !== 'COMPLETED') {
+            fail($tx->find('order_ratings', ['order_id' => $orderId]) ? 'You already rated this order.' : 'You can rate an order once it is complete.');
+        }
+        $now = now();
+        $tx->insert('order_ratings', ['order_id' => $orderId, 'rating' => $stars, 'comment' => $comment ?: null, 'show_on_home' => $showOnHome ? 1 : 0, 'rated_at' => $now]);
+        $tx->update('orders', ['order_id' => $orderId], ['status_id' => status_id('RATED'), 'updated_at' => $now]);
+        $tx->insert('order_status_history', ['order_id' => $orderId, 'status_id' => status_id('RATED'), 'changed_by' => $me['user_id'], 'remarks' => "{$stars} stars", 'changed_at' => $now]);
+    });
+}
+
+// ───────────────────────────── order chat ─────────────────────────────
+
+/** Can this user use the chat of this order, and as which side? */
+function chat_side(array $user, array $order): ?string
+{
+    if ((int) $order['customer_id'] === (int) $user['user_id'] && has_role('CUSTOMER', $user)) {
+        return 'CUSTOMER';
+    }
+    if (has_role('STAFF', $user) || has_role('ADMIN', $user)) {
+        return 'STAFF';
+    }
+    return null;
+}
+
+function chat_send(array $user, int $orderId, string $body): array
+{
+    $body = trim(preg_replace("/[ \t]+/", ' ', $body));
+    if ($body === '') {
+        fail('Type a message first.');
+    }
+    $body = mb_substr($body, 0, 1000);
+    return Store::transaction(function (StoreTx $tx) use ($user, $orderId, $body) {
+        $o = $tx->find('orders', ['order_id' => $orderId]);
+        if (!$o || !$o['customer_id']) {
+            fail('This order has no customer account to chat with.');
+        }
+        $side = chat_side($user, $o);
+        if (!$side) {
+            fail('That order was not found.');
+        }
+        $m = $tx->insert('order_messages', ['order_id' => $orderId, 'sender_id' => $user['user_id'], 'sender_side' => $side, 'body' => $body, 'sent_at' => now()]);
+        mark_read_tx($tx, $orderId, (int) $user['user_id'], (int) $m['message_id']);
+        if ($side === 'STAFF') {
+            // one notification per unread burst, not per message
+            $already = array_filter($tx->all('notifications'), fn ($n) => (int) $n['order_id'] === $orderId && (int) $n['user_id'] === (int) $o['customer_id'] && !(int) $n['is_read'] && str_starts_with($n['title'], 'New message'));
+            if (!$already) {
+                notify_tx($tx, (int) $o['customer_id'], $orderId, 'New message about ' . $o['order_number'], full_name($user) . ': ' . mb_substr($body, 0, 120));
+            }
+        }
+        return ['message_id' => (int) $m['message_id']];
+    });
+}
+
+function mark_read_tx(StoreTx $tx, int $orderId, int $userId, int $lastId): void
+{
+    $r = $tx->find('order_message_reads', ['order_id' => $orderId, 'user_id' => $userId]);
+    if ($r) {
+        if ((int) $r['last_read_message_id'] < $lastId) {
+            $tx->update('order_message_reads', ['order_id' => $orderId, 'user_id' => $userId], ['last_read_message_id' => $lastId, 'read_at' => now()]);
+        }
+    } else {
+        $tx->insert('order_message_reads', ['order_id' => $orderId, 'user_id' => $userId, 'last_read_message_id' => $lastId, 'read_at' => now()]);
+    }
+}
+
+function chat_mark_read(array $user, int $orderId): void
+{
+    $msgs = rows_where('order_messages', 'order_id', $orderId);
+    if (!$msgs) {
+        return;
+    }
+    $last = max(array_map(fn ($m) => (int) $m['message_id'], $msgs));
+    Store::transaction(function (StoreTx $tx) use ($user, $orderId, $last) {
+        mark_read_tx($tx, $orderId, (int) $user['user_id'], $last);
+        $tx->update('notifications', fn ($n) => (int) $n['order_id'] === $orderId && (int) $n['user_id'] === (int) $user['user_id'] && str_starts_with($n['title'], 'New message'), ['is_read' => 1]);
+    });
+}
+
+// ───────────────────────────── inventory ─────────────────────────────
+
+function batch_code(StoreTx $tx, array $product, string $when): string
+{
+    $prefix = 'BCH-' . date('ymd', strtotime($when)) . '-' . $product['sku'] . '-';
+    $n = 0;
+    foreach ($tx->all('inventory_batches') as $b) {
+        if (str_starts_with($b['batch_code'], $prefix)) {
+            $n = max($n, (int) substr($b['batch_code'], strlen($prefix)));
+        }
+    }
+    return $prefix . ($n + 1);
+}
+
+/** Log a new batch: FROZEN (into the freezer) or READY (baked fresh). */
+function add_batch(array $staff, array $in): array
+{
+    $p = row_by('products', 'product_id', (int) ($in['product_id'] ?? 0));
+    if (!$p || !empty($p['archived_at']) || $p['stock_mode'] !== 'BATCHES') {
+        fail('Choose a product that is stocked in batches.');
+    }
+    $state = $in['batch_state'] ?? '';
+    if (!in_array($state, ['FROZEN', 'READY'], true)) {
+        fail('Choose frozen or ready.');
+    }
+    if ($state === 'FROZEN' && !$p['frozen_shelf_days']) {
+        fail("{$p['product_name']} is not kept frozen. Log it as ready.");
+    }
+    $qty = (int) ($in['quantity'] ?? 0);
+    if ($qty < 1 || $qty > 2000) {
+        fail('Enter how many pieces, from 1 to 2000.');
+    }
+    $made = !empty($in['made_at']) ? date('Y-m-d H:i:s', strtotime($in['made_at'])) : now();
+    if ($made > now()) {
+        fail('The made time can\'t be in the future.');
+    }
+    $expires = !empty($in['expires_at']) ? date('Y-m-d H:i:s', strtotime($in['expires_at']))
+        : ($state === 'FROZEN' ? date('Y-m-d H:i:s', strtotime("$made +{$p['frozen_shelf_days']} days")) : date('Y-m-d H:i:s', strtotime("$made +" . ((int) $p['ready_shelf_hours'] ?: 24) . ' hours')));
+    if ($expires <= $made) {
+        fail('The expiry must be after the made time.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($staff, $p, $state, $qty, $made, $expires, $in) {
+        $b = $tx->insert('inventory_batches', ['batch_code' => batch_code($tx, $p, $made), 'product_id' => $p['product_id'], 'batch_state' => $state,
+            'parent_batch_id' => null, 'quantity_made' => $qty, 'quantity_on_hand' => 0, 'made_at' => $made, 'expires_at' => $expires,
+            'notes' => clean_text($in['notes'] ?? '', 255) ?: null, 'created_by' => $staff['user_id'], 'created_at' => now()]);
+        move_stock_tx($tx, (int) $b['batch_id'], 'PRODUCED', $qty, (int) $staff['user_id'], null, $state === 'FROZEN' ? 'Into the freezer' : 'Baked fresh');
+        audit_tx($tx, 'CREATE', 'Inventory', 'inventory_batches', $b['batch_id'], "Logged {$b['batch_code']}: {$qty} × {$p['product_name']} (" . strtolower($state) . ')');
+        return ['batch_code' => $b['batch_code']];
+    });
+}
+
+/** Bake pieces from a frozen batch: they move into a new READY batch linked to it. */
+function bake_batch(array $staff, int $batchId, int $qty): array
+{
+    return Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $qty) {
+        $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
+        if (!$b || !empty($b['archived_at']) || $b['batch_state'] !== 'FROZEN') {
+            fail('Choose a frozen batch to bake from.');
+        }
+        if ($b['expires_at'] <= now()) {
+            fail('This frozen batch is past its freezer date. Record it as expired instead.');
+        }
+        if ($qty < 1 || $qty > (int) $b['quantity_on_hand']) {
+            fail("Bake from 1 to {$b['quantity_on_hand']} pieces.");
+        }
+        $p = $tx->find('products', ['product_id' => $b['product_id']]);
+        $now = now();
+        move_stock_tx($tx, $batchId, 'BAKED_OUT', -$qty, (int) $staff['user_id'], null, 'Baked');
+        $r = $tx->insert('inventory_batches', ['batch_code' => batch_code($tx, $p, $now), 'product_id' => $p['product_id'], 'batch_state' => 'READY',
+            'parent_batch_id' => $batchId, 'quantity_made' => $qty, 'quantity_on_hand' => 0, 'made_at' => $now,
+            'expires_at' => date('Y-m-d H:i:s', strtotime("$now +" . ((int) $p['ready_shelf_hours'] ?: 24) . ' hours')),
+            'notes' => "Baked from {$b['batch_code']}", 'created_by' => $staff['user_id'], 'created_at' => $now]);
+        move_stock_tx($tx, (int) $r['batch_id'], 'BAKED_IN', $qty, (int) $staff['user_id'], null, "From {$b['batch_code']}");
+        audit_tx($tx, 'UPDATE', 'Inventory', 'inventory_batches', $r['batch_id'], "Baked {$qty} × {$p['product_name']} from {$b['batch_code']} into {$r['batch_code']}");
+        return ['batch_code' => $r['batch_code']];
+    });
+}
+
+/** Take pieces out as wasted (dropped, damaged) or expired. */
+function write_off_batch(array $staff, int $batchId, int $qty, string $type, string $reason): void
+{
+    if (!in_array($type, ['WASTED', 'EXPIRED'], true)) {
+        fail('Choose wasted or expired.');
+    }
+    $reason = clean_text($reason, 255);
+    Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $qty, $type, $reason) {
+        $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
+        if (!$b || !empty($b['archived_at'])) {
+            fail('That batch was not found.');
+        }
+        if ($qty < 1 || $qty > (int) $b['quantity_on_hand']) {
+            fail("Enter from 1 to {$b['quantity_on_hand']} pieces.");
+        }
+        if ($type === 'EXPIRED' && $b['expires_at'] > now()) {
+            fail('This batch has not expired yet. Record it as wasted if pieces were thrown out.');
+        }
+        move_stock_tx($tx, $batchId, $type, -$qty, (int) $staff['user_id'], null, $reason ?: ($type === 'EXPIRED' ? 'Past its date' : 'Thrown out'));
+        audit_tx($tx, 'UPDATE', 'Inventory', 'inventory_batches', $batchId, "Recorded {$qty} pieces of {$b['batch_code']} as " . strtolower($type) . ($reason ? ": {$reason}" : ''));
+    });
+}
+
+/** Correct a count after a physical check. */
+function adjust_batch(array $staff, int $batchId, int $newQty, string $reason): void
+{
+    $reason = clean_text($reason, 255);
+    if ($reason === '') {
+        fail('Type why the count changed.');
+    }
+    Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $newQty, $reason) {
+        $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
+        if (!$b || !empty($b['archived_at'])) {
+            fail('That batch was not found.');
+        }
+        if ($newQty < 0 || $newQty > 5000) {
+            fail('Enter the counted pieces.');
+        }
+        $change = $newQty - (int) $b['quantity_on_hand'];
+        if ($change === 0) {
+            fail('The count is the same as the system.');
+        }
+        move_stock_tx($tx, $batchId, 'ADJUSTED', $change, (int) $staff['user_id'], null, $reason);
+        audit_tx($tx, 'UPDATE', 'Inventory', 'inventory_batches', $batchId, "Adjusted {$b['batch_code']} from {$b['quantity_on_hand']} to {$newQty}: {$reason}");
+    });
+}
+
+// ───────────────────────────── generic archive / restore ─────────────────────────────
+
+const ARCHIVABLE = [
+    'categories' => ['category_id', 'category_name', 'Menu'],
+    'products' => ['product_id', 'product_name', 'Menu'],
+    'product_sizes' => ['size_id', 'size_name', 'Menu'],
+    'addon_groups' => ['addon_group_id', 'group_name', 'Menu'],
+    'addons' => ['addon_id', 'addon_name', 'Menu'],
+    'inventory_batches' => ['batch_id', 'batch_code', 'Inventory'],
+    'carousel_slides' => ['slide_id', 'heading', 'Home page'],
+    'featured_items' => ['featured_id', 'product_id', 'Home page'],
+    'site_events' => ['event_id', 'title', 'Home page'],
+    'gallery_photos' => ['photo_id', 'caption', 'Home page'],
+    'stations' => ['station_id', 'station_name', 'Schedule'],
+    'shifts' => ['shift_id', 'shift_name', 'Schedule'],
+    'scholar_batches' => ['batch_id', 'batch_name', 'Users'],
+    'lrn_rooms' => ['room_id', 'room_name', 'Delivery'],
+];
+
+function set_archived(string $table, int $id, bool $archive): string
+{
+    $def = ARCHIVABLE[$table] ?? null;
+    if (!$def) {
+        fail('That list can\'t be archived here.');
+    }
+    [$pk, $nameCol, $module] = $def;
+    return Store::transaction(function (StoreTx $tx) use ($table, $id, $archive, $pk, $nameCol, $module) {
+        $r = $tx->find($table, [$pk => $id]);
+        if (!$r) {
+            fail('That item was not found.');
+        }
+        $name = $r[$nameCol] ?: "#{$id}";
+        if ($table === 'featured_items') {
+            $name = row_by('products', 'product_id', $r['product_id'])['product_name'] ?? $name;
+        }
+        if ($archive === !empty($r['archived_at'])) {
+            return $name;
+        }
+        $tx->update($table, [$pk => $id], ['archived_at' => $archive ? now() : null]);
+        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', $module, $table, $id, ($archive ? 'Archived ' : 'Restored ') . $name,
+            ['archived_at' => $r['archived_at']], ['archived_at' => $archive ? now() : null]);
+        return $name;
+    });
+}
+
+// ───────────────────────────── menu ─────────────────────────────
+
+function save_category(array $in): array
+{
+    $name = clean_text($in['category_name'] ?? '', 60);
+    if ($name === '') {
+        fail('Name the category.');
+    }
+    $id = (int) ($in['category_id'] ?? 0);
+    foreach (rows('categories') as $c) {
+        if (strcasecmp($c['category_name'], $name) === 0 && (int) $c['category_id'] !== $id) {
+            fail('There is already a category called ' . $c['category_name'] . (empty($c['archived_at']) ? '.' : ' (archived). Restore it instead.'));
+        }
+    }
+    $desc = clean_text($in['description'] ?? '', 255) ?: null;
+    return Store::transaction(function (StoreTx $tx) use ($id, $name, $desc) {
+        if ($id) {
+            $old = $tx->find('categories', ['category_id' => $id]);
+            $tx->update('categories', ['category_id' => $id], ['category_name' => $name, 'description' => $desc]);
+            [$o, $n] = diff_rows($old, ['category_name' => $name, 'description' => $desc]);
+            audit_tx($tx, 'UPDATE', 'Menu', 'categories', $id, "Edited the category {$name}", $o, $n);
+            return ['category_id' => $id];
+        }
+        $max = max(array_merge([0], array_map(fn ($c) => (int) $c['display_order'], $tx->all('categories'))));
+        $c = $tx->insert('categories', ['category_name' => $name, 'description' => $desc, 'display_order' => $max + 1]);
+        audit_tx($tx, 'CREATE', 'Menu', 'categories', $c['category_id'], "Added the category {$name}");
+        return ['category_id' => (int) $c['category_id']];
+    });
+}
+
+function reorder(string $table, string $pk, string $col, array $ids, string $module, string $what): void
+{
+    $ids = array_values(array_map('intval', $ids));
+    Store::transaction(function (StoreTx $tx) use ($table, $pk, $col, $ids, $module, $what) {
+        foreach ($ids as $i => $id) {
+            $tx->update($table, [$pk => $id], [$col => $i + 1]);
+        }
+        audit_tx($tx, 'UPDATE', $module, $table, null, "Reordered {$what}");
+    });
+}
+
+function save_product(array $in): array
+{
+    $id = (int) ($in['product_id'] ?? 0);
+    $name = clean_text($in['product_name'] ?? '', 100);
+    $sku = strtoupper(clean_text($in['sku'] ?? '', 30));
+    $cat = row_by('categories', 'category_id', (int) ($in['category_id'] ?? 0));
+    if ($name === '') {
+        fail('Name the product.');
+    }
+    if (!$cat || !empty($cat['archived_at'])) {
+        fail('Choose a category.');
+    }
+    if ($sku === '' || !preg_match('/^[A-Z0-9-]+$/', $sku)) {
+        fail('Give the product a code using letters, numbers and dashes, like VIE-BCR.');
+    }
+    foreach (rows('products') as $p) {
+        if ($p['sku'] === $sku && (int) $p['product_id'] !== $id) {
+            fail("The code {$sku} is already used by {$p['product_name']}.");
+        }
+    }
+    $price = round((float) ($in['base_price'] ?? -1), 2);
+    if ($price < 0 || $price > 100000) {
+        fail('Enter a price.');
+    }
+    $mode = ($in['stock_mode'] ?? 'BATCHES') === 'MADE_TO_ORDER' ? 'MADE_TO_ORDER' : 'BATCHES';
+    $int = fn ($k) => ($in[$k] ?? '') === '' || $in[$k] === null ? null : max(0, (int) $in[$k]);
+    $fields = [
+        'category_id' => (int) $cat['category_id'], 'sku' => $sku, 'product_name' => $name,
+        'description' => clean_text($in['description'] ?? '', 500) ?: null, 'base_price' => $price,
+        'image_path' => clean_text($in['image_path'] ?? '', 255) ?: null, 'stock_mode' => $mode,
+        'frozen_shelf_days' => $mode === 'BATCHES' ? $int('frozen_shelf_days') : null,
+        'ready_shelf_hours' => $mode === 'BATCHES' ? ($int('ready_shelf_hours') ?: 24) : null,
+        'bake_minutes' => $mode === 'BATCHES' ? $int('bake_minutes') : null,
+        'low_stock_level' => $mode === 'BATCHES' ? $int('low_stock_level') : null,
+        'is_available' => !empty($in['is_available']) ? 1 : 0,
+    ];
+    $sizes = array_values(array_filter((array) ($in['sizes'] ?? []), fn ($s) => trim((string) ($s['size_name'] ?? '')) !== ''));
+    $groupIds = array_values(array_unique(array_map('intval', (array) ($in['addon_group_ids'] ?? []))));
+    return Store::transaction(function (StoreTx $tx) use ($id, $fields, $sizes, $groupIds, $in) {
+        if ($id) {
+            $old = $tx->find('products', ['product_id' => $id]);
+            if (!$old) {
+                fail('That product was not found.');
+            }
+            $tx->update('products', ['product_id' => $id], $fields + ['updated_at' => now()]);
+            [$o, $n] = diff_rows($old, $fields);
+            audit_tx($tx, 'UPDATE', 'Menu', 'products', $id, "Edited {$fields['product_name']}", $o, $n);
+        } else {
+            $max = max(array_merge([0], array_map(fn ($p) => (int) $p['display_order'], $tx->where('products', ['category_id' => $fields['category_id']]))));
+            $p = $tx->insert('products', $fields + ['display_order' => $max + 1, 'created_at' => now()]);
+            $id = (int) $p['product_id'];
+            audit_tx($tx, 'CREATE', 'Menu', 'products', $id, "Added {$fields['product_name']}");
+        }
+        if (array_key_exists('sizes', $in)) {
+            $keep = [];
+            foreach ($sizes as $i => $s) {
+                $sname = clean_text($s['size_name'], 30);
+                $row = ['product_id' => $id, 'size_name' => $sname, 'price_adjustment' => round((float) ($s['price_adjustment'] ?? 0), 2),
+                    'is_default' => $i === 0 ? 1 : 0, 'sort_order' => $i + 1, 'archived_at' => null];
+                $existing = $tx->find('product_sizes', ['product_id' => $id, 'size_name' => $sname]);
+                if ($existing) {
+                    $tx->update('product_sizes', ['size_id' => $existing['size_id']], $row);
+                    $keep[] = (int) $existing['size_id'];
+                } else {
+                    $keep[] = (int) $tx->insert('product_sizes', $row)['size_id'];
+                }
+            }
+            $tx->update('product_sizes', fn ($s) => (int) $s['product_id'] === $id && !in_array((int) $s['size_id'], $keep, true) && empty($s['archived_at']), ['archived_at' => now()]);
+        }
+        if (array_key_exists('addon_group_ids', $in)) {
+            foreach ($groupIds as $g) {
+                $l = $tx->find('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);
+                if ($l) {
+                    $tx->update('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g], ['archived_at' => null]);
+                } else {
+                    $tx->insert('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);
+                }
+            }
+            $tx->update('product_addon_groups', fn ($l) => (int) $l['product_id'] === $id && !in_array((int) $l['addon_group_id'], $groupIds, true) && empty($l['archived_at']), ['archived_at' => now()]);
+        }
+        return ['product_id' => $id];
+    });
+}
+
+function set_product_available(int $id, bool $on): string
+{
+    return Store::transaction(function (StoreTx $tx) use ($id, $on) {
+        $p = $tx->find('products', ['product_id' => $id]);
+        if (!$p) {
+            fail('That product was not found.');
+        }
+        $tx->update('products', ['product_id' => $id], ['is_available' => $on ? 1 : 0, 'updated_at' => now()]);
+        audit_tx($tx, 'UPDATE', 'Menu', 'products', $id, ($on ? 'Switched on ' : 'Switched off ') . $p['product_name'] . ' for today', ['is_available' => (int) $p['is_available']], ['is_available' => $on ? 1 : 0]);
+        return $p['product_name'];
+    });
+}
+
+/** Add or take a product off the featured list (shared by the home page and the Order page). */
+function set_featured(int $productId, bool $on, ?string $tagline = null, ?string $image = null): void
+{
+    Store::transaction(function (StoreTx $tx) use ($productId, $on, $tagline, $image) {
+        $p = $tx->find('products', ['product_id' => $productId]);
+        if (!$p) {
+            fail('That product was not found.');
+        }
+        $f = $tx->find('featured_items', ['product_id' => $productId]);
+        if ($on) {
+            $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('featured_items'))));
+            if ($f) {
+                $changes = ['archived_at' => null];
+                if (!empty($f['archived_at'])) {
+                    $changes['display_order'] = $max + 1;
+                }
+                if ($tagline !== null) {
+                    $changes['tagline'] = clean_text($tagline, 120) ?: null;
+                }
+                if ($image !== null) {
+                    $changes['custom_image_path'] = $image ?: null;
+                }
+                $tx->update('featured_items', ['featured_id' => $f['featured_id']], $changes);
+            } else {
+                $tx->insert('featured_items', ['product_id' => $productId, 'tagline' => $tagline !== null ? (clean_text($tagline, 120) ?: null) : null,
+                    'custom_image_path' => $image ?: null, 'display_order' => $max + 1, 'created_at' => now()]);
+            }
+            audit_tx($tx, 'UPDATE', 'Home page', 'featured_items', $productId, "Featured {$p['product_name']}");
+        } elseif ($f && empty($f['archived_at'])) {
+            $tx->update('featured_items', ['featured_id' => $f['featured_id']], ['archived_at' => now()]);
+            audit_tx($tx, 'ARCHIVE', 'Home page', 'featured_items', $f['featured_id'], "Stopped featuring {$p['product_name']}");
+        }
+    });
+}
+
+// ───────────────────────────── schedule & grades ─────────────────────────────
+
+/** Put a staff member on the schedule for a day (a shift with stations) or mark them on leave. */
+function save_duty(array $admin, array $in): array
+{
+    $staffId = (int) ($in['staff_id'] ?? 0);
+    $date = (string) ($in['duty_date'] ?? '');
+    if (!in_array($staffId, array_map(fn ($s) => (int) $s['user_id'], staff_members()), true)) {
+        fail('Choose a staff member.');
+    }
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        fail('Choose a day.');
+    }
+    $type = ($in['duty_type'] ?? 'WORK') === 'LEAVE' ? 'LEAVE' : 'WORK';
+    $shift = null;
+    $stations = [];
+    if ($type === 'WORK') {
+        $shift = row_by('shifts', 'shift_id', (int) ($in['shift_id'] ?? 0));
+        if (!$shift || !empty($shift['archived_at'])) {
+            fail('Choose a shift.');
+        }
+        $live = array_map(fn ($s) => (int) $s['station_id'], live_rows('stations'));
+        $stations = array_values(array_intersect(array_unique(array_map('intval', (array) ($in['station_ids'] ?? []))), $live));
+        if (!$stations) {
+            fail('Pick at least one station for the day.');
+        }
+    }
+    $notes = clean_text($in['notes'] ?? '', 255) ?: null;
+    return Store::transaction(function (StoreTx $tx) use ($admin, $staffId, $date, $type, $shift, $stations, $notes) {
+        $existing = null;
+        foreach ($tx->where('duty_assignments', ['staff_id' => $staffId, 'duty_date' => $date]) as $a) {
+            $existing = $a;
+        }
+        $fields = ['duty_type' => $type, 'shift_id' => $shift['shift_id'] ?? null, 'notes' => $notes, 'assigned_by' => $admin['user_id'], 'archived_at' => null];
+        if ($existing) {
+            if ($type === 'LEAVE' && $tx->find('duty_grades', ['assignment_id' => $existing['assignment_id']])) {
+                fail('This shift already has a grade, so it can\'t become a leave day.');
+            }
+            $tx->update('duty_assignments', ['assignment_id' => $existing['assignment_id']], $fields + ['updated_at' => now()]);
+            $aid = (int) $existing['assignment_id'];
+        } else {
+            $aid = (int) $tx->insert('duty_assignments', $fields + ['staff_id' => $staffId, 'duty_date' => $date, 'created_at' => now()])['assignment_id'];
+        }
+        foreach ($stations as $sid) {
+            if ($tx->find('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid])) {
+                $tx->update('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid], ['archived_at' => null]);
+            } else {
+                $tx->insert('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid]);
+            }
+        }
+        $tx->update('duty_assignment_stations', fn ($l) => (int) $l['assignment_id'] === $aid && !in_array((int) $l['station_id'], $stations, true) && empty($l['archived_at']), ['archived_at' => now()]);
+        $who = user_name($staffId);
+        $names = implode(' + ', array_map(fn ($s) => row_by('stations', 'station_id', $s)['station_name'], $stations));
+        audit_tx($tx, $existing ? 'UPDATE' : 'CREATE', 'Schedule', 'duty_assignments', $aid,
+            $type === 'LEAVE' ? "Marked {$who} on leave for " . fmt_date($date, 'D M j') : "Scheduled {$who} on " . fmt_date($date, 'D M j') . " ({$shift['shift_name']}: {$names})");
+        return ['assignment_id' => $aid];
+    });
+}
+
+/** Take a day off the schedule (archived, so the history stays). */
+function remove_duty(int $assignmentId): void
+{
+    Store::transaction(function (StoreTx $tx) use ($assignmentId) {
+        $a = $tx->find('duty_assignments', ['assignment_id' => $assignmentId]);
+        if (!$a || !empty($a['archived_at'])) {
+            fail('That day was not found on the schedule.');
+        }
+        if ($tx->find('duty_grades', ['assignment_id' => $assignmentId])) {
+            fail('This shift already has a grade, so it stays on the schedule.');
+        }
+        $tx->update('duty_assignments', ['assignment_id' => $assignmentId], ['archived_at' => now()]);
+        audit_tx($tx, 'ARCHIVE', 'Schedule', 'duty_assignments', $assignmentId, 'Took ' . user_name((int) $a['staff_id']) . ' off the schedule for ' . fmt_date($a['duty_date'], 'D M j'));
+    });
+}
+
+/** Grade a finished shift 0–100 (or change the grade). Leave days have no grade. */
+function grade_duty(array $admin, int $assignmentId, $grade, string $remarks): void
+{
+    if ($grade === '' || $grade === null || !is_numeric($grade) || (int) $grade < 0 || (int) $grade > 100) {
+        fail('Enter a grade from 0 to 100.');
+    }
+    $grade = (int) $grade;
+    $remarks = clean_text($remarks, 500);
+    Store::transaction(function (StoreTx $tx) use ($admin, $assignmentId, $grade, $remarks) {
+        $a = $tx->find('duty_assignments', ['assignment_id' => $assignmentId]);
+        if (!$a || !empty($a['archived_at'])) {
+            fail('That shift was not found.');
+        }
+        if ($a['duty_type'] !== 'WORK') {
+            fail('Days on leave are not graded.');
+        }
+        $shift = $tx->find('shifts', ['shift_id' => $a['shift_id']]);
+        if (!shift_ended($a, $shift)) {
+            fail('You can grade this shift after it ends at ' . fmt_time($a['duty_date'] . ' ' . $shift['end_time']) . '.');
+        }
+        $g = $tx->find('duty_grades', ['assignment_id' => $assignmentId]);
+        $who = user_name((int) $a['staff_id']);
+        if ($g) {
+            $tx->update('duty_grades', ['grade_id' => $g['grade_id']], ['grade' => $grade, 'remarks' => $remarks ?: null, 'graded_by' => $admin['user_id'], 'updated_at' => now()]);
+            audit_tx($tx, 'GRADE', 'Schedule', 'duty_grades', $g['grade_id'], "Changed {$who}'s grade for " . fmt_date($a['duty_date'], 'D M j') . " to {$grade}/100", ['grade' => (int) $g['grade']], ['grade' => $grade]);
+        } else {
+            $g = $tx->insert('duty_grades', ['assignment_id' => $assignmentId, 'grade' => $grade, 'remarks' => $remarks ?: null, 'graded_by' => $admin['user_id'], 'graded_at' => now()]);
+            audit_tx($tx, 'GRADE', 'Schedule', 'duty_grades', $g['grade_id'], "Graded {$who} {$grade}/100 for " . fmt_date($a['duty_date'], 'D M j'), null, ['grade' => $grade]);
+        }
+    });
+}
+
+// ───────────────────────────── home page builder ─────────────────────────────
+
+function section_types(): array
+{
+    return require ROOT_PATH . '/includes/site_templates.php';
+}
+
+/** Add a section type to the home page. One of each type: adding a removed type brings it back with its content. */
+function add_section(array $admin, string $type, string $template): array
+{
+    $types = section_types();
+    if (!isset($types[$type])) {
+        fail('Choose a section type.');
+    }
+    if (!isset($types[$type]['templates'][$template])) {
+        $template = array_key_first($types[$type]['templates']);
+    }
+    return Store::transaction(function (StoreTx $tx) use ($admin, $type, $template, $types) {
+        $s = $tx->find('site_sections', ['section_type' => $type]);
+        $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('site_sections'))));
+        if ($s && empty($s['archived_at'])) {
+            fail("The page already has a {$types[$type]['label']} section. Each type can be added once.");
+        }
+        if ($s) {
+            $tx->update('site_sections', ['section_id' => $s['section_id']], ['archived_at' => null, 'template_code' => $template, 'display_order' => $max + 1, 'is_visible' => 1, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+            audit_tx($tx, 'RESTORE', 'Home page', 'site_sections', $s['section_id'], "Added the {$types[$type]['label']} section back (restored its content)");
+            return ['section_id' => (int) $s['section_id'], 'restored' => true];
+        }
+        $d = $types[$type]['defaults'];
+        $s = $tx->insert('site_sections', ['section_type' => $type, 'template_code' => $template, 'heading' => $d['heading'] ?? null,
+            'subheading' => $d['subheading'] ?? null, 'body' => $d['body'] ?? null, 'image_path' => $d['image_path'] ?? null,
+            'settings_json' => isset($d['settings']) ? json_encode($d['settings'], JSON_UNESCAPED_UNICODE) : null,
+            'display_order' => $max + 1, 'is_visible' => 1, 'updated_by' => $admin['user_id'], 'created_at' => now()]);
+        audit_tx($tx, 'CREATE', 'Home page', 'site_sections', $s['section_id'], "Added a {$types[$type]['label']} section");
+        return ['section_id' => (int) $s['section_id'], 'restored' => false];
+    });
+}
+
+function update_section(array $admin, int $id, array $in): void
+{
+    $types = section_types();
+    Store::transaction(function (StoreTx $tx) use ($admin, $id, $in, $types) {
+        $s = $tx->find('site_sections', ['section_id' => $id]);
+        if (!$s || !empty($s['archived_at'])) {
+            fail('That section was not found.');
+        }
+        $t = $types[$s['section_type']];
+        $changes = ['updated_by' => $admin['user_id'], 'updated_at' => now()];
+        if (isset($in['template_code'])) {
+            if (!isset($t['templates'][$in['template_code']])) {
+                fail('Choose one of the designs.');
+            }
+            $changes['template_code'] = $in['template_code'];
+        }
+        foreach (['heading' => 120, 'subheading' => 255, 'body' => 2000] as $k => $max) {
+            if (array_key_exists($k, $in)) {
+                $v = $k === 'body' ? trim(mb_substr(str_replace("\r", '', (string) $in[$k]), 0, $max)) : clean_text($in[$k], $max);
+                $changes[$k] = $v === '' ? null : $v;
+            }
+        }
+        if (array_key_exists('image_path', $in)) {
+            $changes['image_path'] = clean_text($in['image_path'], 255) ?: null;
+        }
+        if (array_key_exists('is_visible', $in)) {
+            $changes['is_visible'] = $in['is_visible'] ? 1 : 0;
+        }
+        if (array_key_exists('settings', $in)) {
+            $old = $s['settings_json'] ? (json_decode($s['settings_json'], true) ?: []) : [];
+            $changes['settings_json'] = json_encode(array_merge($old, (array) $in['settings']), JSON_UNESCAPED_UNICODE);
+        }
+        [$o, $n] = diff_rows($s, $changes, ['updated_at', 'updated_by']);
+        $tx->update('site_sections', ['section_id' => $id], $changes);
+        $what = isset($changes['template_code']) && $changes['template_code'] !== $s['template_code'] ? ' to the ' . $t['templates'][$changes['template_code']]['label'] . ' design'
+            : (array_key_exists('is_visible', $changes) && (int) $changes['is_visible'] !== (int) $s['is_visible'] ? ($changes['is_visible'] ? ' (shown)' : ' (hidden)') : '');
+        audit_tx($tx, 'UPDATE', 'Home page', 'site_sections', $id, "Changed the {$t['label']} section{$what}", $o, $n);
+    });
+}
+
+function remove_section(int $id): string
+{
+    $types = section_types();
+    return Store::transaction(function (StoreTx $tx) use ($id, $types) {
+        $s = $tx->find('site_sections', ['section_id' => $id]);
+        if (!$s || !empty($s['archived_at'])) {
+            fail('That section was not found.');
+        }
+        $tx->update('site_sections', ['section_id' => $id], ['archived_at' => now()]);
+        $label = $types[$s['section_type']]['label'];
+        audit_tx($tx, 'ARCHIVE', 'Home page', 'site_sections', $id, "Removed the {$label} section from the home page (archived)");
+        return $label;
+    });
+}
+
+/** Save a carousel slide with its buttons. */
+function save_slide(array $in): array
+{
+    $id = (int) ($in['slide_id'] ?? 0);
+    $type = $in['slide_type'] ?? '';
+    if (!in_array($type, ['IMAGE', 'VIDEO', 'PRODUCT'], true)) {
+        fail('Choose photo, video or product.');
+    }
+    $fields = [
+        'slide_type' => $type, 'heading' => clean_text($in['heading'] ?? '', 120) ?: null, 'body' => clean_text($in['body'] ?? '', 300) ?: null,
+        'media_path' => clean_text($in['media_path'] ?? '', 255) ?: null, 'video_url' => clean_text($in['video_url'] ?? '', 255) ?: null,
+        'product_id' => (int) ($in['product_id'] ?? 0) ?: null,
+        'animation' => in_array($in['animation'] ?? '', ['FADE', 'SLIDE', 'ZOOM', 'KEN_BURNS', 'NONE'], true) ? $in['animation'] : 'FADE',
+        'text_position' => in_array($in['text_position'] ?? '', ['LEFT', 'CENTER', 'RIGHT'], true) ? $in['text_position'] : 'LEFT',
+        'overlay' => in_array($in['overlay'] ?? '', ['DARK', 'LIGHT', 'NONE'], true) ? $in['overlay'] : 'DARK',
+        'duration_seconds' => max(3, min(20, (int) ($in['duration_seconds'] ?? 6))),
+        'is_visible' => !empty($in['is_visible']) ? 1 : 0,
+    ];
+    if ($type === 'IMAGE' && !$fields['media_path']) {
+        fail('Upload or choose a photo for the slide.');
+    }
+    if ($type === 'VIDEO' && !$fields['media_path'] && !$fields['video_url']) {
+        fail('Upload a video file or paste a YouTube or MP4 link.');
+    }
+    if ($fields['video_url'] && !preg_match('#^https?://#i', $fields['video_url'])) {
+        fail('The video link must start with https://');
+    }
+    if ($type === 'PRODUCT' && (!$fields['product_id'] || !isset(catalog()[$fields['product_id']]))) {
+        fail('Choose the product to spotlight.');
+    }
+    $buttons = [];
+    foreach (array_slice((array) ($in['buttons'] ?? []), 0, 3) as $b) {
+        $label = clean_text($b['label'] ?? '', 40);
+        $link = clean_text($b['link_url'] ?? '', 255);
+        if ($label === '' && $link === '') {
+            continue;
+        }
+        if ($label === '' || $link === '') {
+            fail('Each button needs a label and a link.');
+        }
+        $buttons[] = ['label' => $label, 'link_url' => $link,
+            'button_style' => in_array($b['button_style'] ?? '', ['PRIMARY', 'SECONDARY', 'LIGHT'], true) ? $b['button_style'] : 'PRIMARY'];
+    }
+    return Store::transaction(function (StoreTx $tx) use ($id, $fields, $buttons) {
+        if ($id) {
+            $old = $tx->find('carousel_slides', ['slide_id' => $id]);
+            if (!$old) {
+                fail('That slide was not found.');
+            }
+            $tx->update('carousel_slides', ['slide_id' => $id], $fields + ['updated_at' => now()]);
+        } else {
+            $max = max(array_merge([0], array_map(fn ($s) => (int) $s['display_order'], $tx->all('carousel_slides'))));
+            $id = (int) $tx->insert('carousel_slides', $fields + ['display_order' => $max + 1, 'created_at' => now()])['slide_id'];
+        }
+        $tx->update('carousel_slide_buttons', fn ($b) => (int) $b['slide_id'] === $id && empty($b['archived_at']), ['archived_at' => now()]);
+        foreach ($buttons as $i => $b) {
+            $tx->insert('carousel_slide_buttons', $b + ['slide_id' => $id, 'sort_order' => $i + 1]);
+        }
+        audit_tx($tx, isset($old) ? 'UPDATE' : 'CREATE', 'Home page', 'carousel_slides', $id, (isset($old) ? 'Edited' : 'Added') . ' the carousel slide ' . ($fields['heading'] ?: "#{$id}"));
+        return ['slide_id' => $id];
+    });
+}
+
+function save_event(array $in): array
+{
+    $id = (int) ($in['event_id'] ?? 0);
+    $title = clean_text($in['title'] ?? '', 120);
+    if ($title === '') {
+        fail('Name the event.');
+    }
+    $starts = strtotime((string) ($in['starts_at'] ?? ''));
+    if (!$starts) {
+        fail('Choose when the event starts.');
+    }
+    $ends = !empty($in['ends_at']) ? strtotime((string) $in['ends_at']) : null;
+    if ($ends && $ends < $starts) {
+        fail('The end must be after the start.');
+    }
+    $fields = ['title' => $title, 'description' => trim(mb_substr((string) ($in['description'] ?? ''), 0, 1000)) ?: null,
+        'image_path' => clean_text($in['image_path'] ?? '', 255) ?: null, 'starts_at' => date('Y-m-d H:i:s', $starts),
+        'ends_at' => $ends ? date('Y-m-d H:i:s', $ends) : null, 'venue' => clean_text($in['venue'] ?? '', 120) ?: null,
+        'button_label' => clean_text($in['button_label'] ?? '', 40) ?: null, 'button_link' => clean_text($in['button_link'] ?? '', 255) ?: null,
+        'is_visible' => !empty($in['is_visible']) ? 1 : 0];
+    if (($fields['button_label'] === null) !== ($fields['button_link'] === null)) {
+        fail('The button needs both a label and a link, or leave both empty.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($id, $fields) {
+        if ($id) {
+            $tx->update('site_events', ['event_id' => $id], $fields + ['updated_at' => now()]);
+            audit_tx($tx, 'UPDATE', 'Home page', 'site_events', $id, "Edited the event {$fields['title']}");
+        } else {
+            $id = (int) $tx->insert('site_events', $fields + ['created_at' => now()])['event_id'];
+            audit_tx($tx, 'CREATE', 'Home page', 'site_events', $id, "Added the event {$fields['title']}");
+        }
+        return ['event_id' => $id];
+    });
+}
+
+function add_gallery_photo(string $path, string $caption): void
+{
+    $path = clean_text($path, 255);
+    if ($path === '') {
+        fail('Upload or choose a photo.');
+    }
+    Store::transaction(function (StoreTx $tx) use ($path, $caption) {
+        $max = max(array_merge([0], array_map(fn ($p) => (int) $p['display_order'], $tx->all('gallery_photos'))));
+        $p = $tx->insert('gallery_photos', ['image_path' => $path, 'caption' => clean_text($caption, 150) ?: null, 'display_order' => $max + 1, 'created_at' => now()]);
+        audit_tx($tx, 'CREATE', 'Home page', 'gallery_photos', $p['photo_id'], 'Added a gallery photo');
+    });
+}
+
+/** Save an uploaded file in assets/uploads and return its path. Photos up to 8 MB, videos up to 40 MB. */
+function store_upload(array $file, string $kind, string $module = 'Home page'): string
+{
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        $msg = [UPLOAD_ERR_INI_SIZE => 'The file is bigger than the server allows (check upload_max_filesize in php.ini).',
+            UPLOAD_ERR_FORM_SIZE => 'The file is too big.', UPLOAD_ERR_NO_FILE => 'Choose a file to upload.'][$file['error'] ?? UPLOAD_ERR_NO_FILE] ?? 'The upload did not finish. Try again.';
+        fail($msg);
+    }
+    $types = $kind === 'video'
+        ? ['video/mp4' => 'mp4', 'video/webm' => 'webm']
+        : ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+    $mime = function_exists('mime_content_type') ? (mime_content_type($file['tmp_name']) ?: '') : ($file['type'] ?? '');
+    if (!isset($types[$mime])) {
+        fail($kind === 'video' ? 'Upload an MP4 or WebM video.' : 'Upload a JPG, PNG, WebP or GIF photo.');
+    }
+    $limit = $kind === 'video' ? 40 : 8;
+    if ($file['size'] > $limit * 1024 * 1024) {
+        fail("The file is over {$limit} MB.");
+    }
+    $base = strtolower(preg_replace('/[^a-z0-9]+/i', '-', pathinfo($file['name'], PATHINFO_FILENAME)));
+    $name = trim(mb_substr($base, 0, 40), '-') . '-' . date('ymdHis') . '.' . $types[$mime];
+    $dir = ROOT_PATH . '/assets/uploads';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
+    }
+    $ok = is_uploaded_file($file['tmp_name']) ? move_uploaded_file($file['tmp_name'], "$dir/$name") : copy($file['tmp_name'], "$dir/$name");
+    if (!$ok) {
+        fail('The server could not save the file. Check that assets/uploads can be written to.');
+    }
+    Store::transaction(function (StoreTx $tx) use ($name, $kind, $module) {
+        audit_tx($tx, 'CREATE', $module, null, null, "Uploaded the {$kind} {$name}");
+    });
+    return 'assets/uploads/' . $name;
+}
+
+/** Photos the admin can pick: product photos and everything uploaded. */
+function media_library(string $kind = 'image'): array
+{
+    $out = [];
+    $dirs = $kind === 'video' ? ['assets/uploads', 'assets/media'] : ['assets/uploads', 'assets/images/products', 'assets/images'];
+    $ext = $kind === 'video' ? ['mp4', 'webm'] : ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+    foreach ($dirs as $d) {
+        foreach (glob(ROOT_PATH . "/$d/*") ?: [] as $f) {
+            if (is_file($f) && in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), $ext, true)) {
+                $out[] = ['path' => "$d/" . basename($f), 'name' => basename($f), 'time' => filemtime($f)];
+            }
+        }
+    }
+    usort($out, fn ($a, $b) => [str_starts_with($b['path'], 'assets/uploads'), $b['time']] <=> [str_starts_with($a['path'], 'assets/uploads'), $a['time']]);
+    return $out;
+}
+
+// ───────────────────────────── users ─────────────────────────────
+
+/**
+ * Admins create Staff and Admin accounts (never customer-only ones) and can add Staff or Admin to an existing
+ * account. The Customer role belongs to people who signed up, and stays with them.
+ */
+function save_user(array $admin, array $in): array
+{
+    $id = (int) ($in['user_id'] ?? 0);
+    $first = clean_text($in['first_name'] ?? '', 50);
+    $last = clean_text($in['last_name'] ?? '', 50);
+    $email = strtolower(clean_text($in['email'] ?? '', 150));
+    if ($first === '' || $last === '') {
+        fail('Enter the first and last name.');
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        fail('Enter a valid e-mail address.');
+    }
+    if (email_taken($email, $id ?: null)) {
+        fail('Another account already uses that e-mail.');
+    }
+    $phone = clean_phone($in['contact_number'] ?? '');
+    $status = in_array($in['account_status'] ?? 'ACTIVE', ['ACTIVE', 'INACTIVE', 'SUSPENDED'], true) ? $in['account_status'] : 'ACTIVE';
+    $want = array_values(array_intersect(array_map('strval', (array) ($in['roles'] ?? [])), ['STAFF', 'ADMIN']));
+    $pw = (string) ($in['password'] ?? '');
+    if (!$id) {
+        if (!$want) {
+            fail('Give the account the Staff role, the Admin role, or both. Customers create their own accounts by signing up.');
+        }
+        require_password_rules($pw);
+    } elseif ($pw !== '') {
+        require_password_rules($pw);
+    }
+    $scholar = null;
+    if (!empty($in['is_scholar']) && in_array('STAFF', $want, true)) {
+        $batch = row_by('scholar_batches', 'batch_id', (int) ($in['batch_id'] ?? 0));
+        $no = strtoupper(clean_text($in['scholar_no'] ?? '', 30));
+        if (!$batch) {
+            fail('Choose the scholar\'s batch.');
+        }
+        if ($no === '') {
+            fail('Enter the scholar ID, like SCH-2026B-010.');
+        }
+        $ts = $in['training_start'] ?? $batch['start_date'];
+        $te = $in['training_end'] ?? $batch['end_date'];
+        if (!$ts || !$te || $te <= $ts) {
+            fail('The training end must be after the start.');
+        }
+        $scholar = ['batch_id' => (int) $batch['batch_id'], 'scholar_no' => $no, 'training_start' => $ts, 'training_end' => $te,
+            'training_status' => in_array($in['training_status'] ?? '', ['IN_TRAINING', 'ON_LEAVE', 'GRADUATED', 'DROPPED'], true) ? $in['training_status'] : 'IN_TRAINING',
+            'remarks' => clean_text($in['scholar_remarks'] ?? '', 500) ?: null];
+        foreach (rows('scholars') as $s) {
+            if ($s['scholar_no'] === $no && (int) $s['user_id'] !== $id) {
+                fail("The scholar ID {$no} is already used.");
+            }
+        }
+    }
+    return Store::transaction(function (StoreTx $tx) use ($admin, $id, $first, $last, $email, $phone, $status, $want, $pw, $scholar) {
+        $now = now();
+        if ($id === (int) $admin['user_id'] && $status !== 'ACTIVE') {
+            fail('You can\'t deactivate your own account.');
+        }
+        if ($id) {
+            $old = $tx->find('users', ['user_id' => $id]);
+            if (!$old) {
+                fail('That account was not found.');
+            }
+            $changes = ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone, 'account_status' => $status, 'updated_at' => $now];
+            if ($pw !== '') {
+                $changes['password_hash'] = password_hash($pw, PASSWORD_DEFAULT);
+            }
+            [$o, $n] = diff_rows($old, $changes);
+            $tx->update('users', ['user_id' => $id], $changes);
+        } else {
+            $u = $tx->insert('users', ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone,
+                'password_hash' => password_hash($pw, PASSWORD_DEFAULT), 'account_status' => $status, 'created_by' => $admin['user_id'], 'created_at' => $now]);
+            $id = (int) $u['user_id'];
+            $o = null;
+            $n = ['email' => $email];
+        }
+        // roles: Staff and Admin follow the checkboxes; Customer is never added or removed here
+        foreach (['STAFF', 'ADMIN'] as $code) {
+            $rid = role_id_of($code);
+            $link = $tx->find('user_roles', ['user_id' => $id, 'role_id' => $rid]);
+            $on = in_array($code, $want, true);
+            if ($on && (!$link || !empty($link['archived_at']))) {
+                if ($link) {
+                    $tx->update('user_roles', ['user_id' => $id, 'role_id' => $rid], ['archived_at' => null, 'assigned_by' => $admin['user_id'], 'assigned_at' => $now]);
+                } else {
+                    $tx->insert('user_roles', ['user_id' => $id, 'role_id' => $rid, 'assigned_by' => $admin['user_id'], 'assigned_at' => $now]);
+                }
+            } elseif (!$on && $link && empty($link['archived_at'])) {
+                if ($code === 'ADMIN' && $id === (int) $admin['user_id']) {
+                    fail('You can\'t remove your own Admin role.');
+                }
+                $tx->update('user_roles', ['user_id' => $id, 'role_id' => $rid], ['archived_at' => $now]);
+            }
+        }
+        $activeRoles = array_filter($tx->where('user_roles', ['user_id' => $id]), fn ($l) => empty($l['archived_at']));
+        if (!$activeRoles) {
+            fail('An account needs at least one role.');
+        }
+        $admins = 0;
+        foreach ($tx->all('user_roles') as $l) {
+            if ((int) $l['role_id'] === role_id_of('ADMIN') && empty($l['archived_at'])) {
+                $u = $tx->find('users', ['user_id' => $l['user_id']]);
+                if ($u && $u['account_status'] === 'ACTIVE' && empty($u['archived_at'])) {
+                    $admins++;
+                }
+            }
+        }
+        if ($admins < 1) {
+            fail('Passion needs at least one active admin.');
+        }
+        if ($scholar) {
+            $s = $tx->find('scholars', ['user_id' => $id]);
+            if ($s) {
+                $tx->update('scholars', ['scholar_id' => $s['scholar_id']], $scholar + ['updated_at' => $now, 'archived_at' => null]);
+            } else {
+                $tx->insert('scholars', $scholar + ['user_id' => $id, 'created_at' => $now]);
+            }
+        }
+        $roleText = implode(' + ', array_map(fn ($c) => ROLE_LABELS[$c], $want)) ?: 'Customer only';
+        audit_tx($tx, $o === null ? 'CREATE' : 'UPDATE', 'Users', 'users', $id, ($o === null ? 'Created the account of ' : 'Edited the account of ') . "{$first} {$last} ({$roleText})", $o, $n);
+        return ['user_id' => $id];
+    });
+}
+
+function set_user_archived(array $admin, int $id, bool $archive): string
+{
+    if ($id === (int) $admin['user_id']) {
+        fail('You can\'t archive your own account.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($id, $archive) {
+        $u = $tx->find('users', ['user_id' => $id]);
+        if (!$u) {
+            fail('That account was not found.');
+        }
+        $tx->update('users', ['user_id' => $id], ['archived_at' => $archive ? now() : null]);
+        if ($archive) {
+            $admins = 0;
+            foreach ($tx->all('user_roles') as $l) {
+                if ((int) $l['role_id'] === role_id_of('ADMIN') && empty($l['archived_at'])) {
+                    $x = $tx->find('users', ['user_id' => $l['user_id']]);
+                    if ($x && $x['account_status'] === 'ACTIVE' && empty($x['archived_at'])) {
+                        $admins++;
+                    }
+                }
+            }
+            if ($admins < 1) {
+                fail('Passion needs at least one active admin.');
+            }
+        }
+        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', 'Users', 'users', $id, ($archive ? 'Archived the account of ' : 'Restored the account of ') . full_name($u),
+            ['archived_at' => $u['archived_at']], ['archived_at' => $archive ? now() : null]);
+        return full_name($u);
+    });
+}
+
+// ───────────────────────────── settings ─────────────────────────────
+
+const EDITABLE_SETTINGS = [
+    'cafe_name' => 100, 'cafe_tagline' => 200, 'cafe_address' => 255, 'cafe_building' => 10, 'cafe_phone' => 30, 'cafe_email' => 150, 'cafe_hours' => 60,
+    'cafe_lat' => 20, 'cafe_lng' => 20, 'social_facebook' => 255, 'social_instagram' => 255,
+    'delivery_fee_outside' => 10, 'delivery_fee_lrn' => 10, 'delivery_min_outside' => 10,
+    'delivery_outside_enabled' => 1, 'delivery_lrn_enabled' => 1, 'online_payment_enabled' => 1,
+];
+
+function save_settings(array $admin, array $in): void
+{
+    $vals = [];
+    foreach (EDITABLE_SETTINGS as $k => $max) {
+        if (!array_key_exists($k, $in)) {
+            continue;
+        }
+        $v = clean_text($in[$k], $max);
+        if (in_array($k, ['delivery_fee_outside', 'delivery_fee_lrn', 'delivery_min_outside'], true) && (!is_numeric($v) || (float) $v < 0)) {
+            fail('Fees and minimums must be numbers (0 or more).');
+        }
+        if (in_array($k, ['cafe_lat', 'cafe_lng'], true) && $v !== '' && !is_numeric($v)) {
+            fail('The café location must be a latitude and longitude, like 15.0286 and 120.6898.');
+        }
+        if ($k === 'cafe_building' && !in_array($v, array_column(lrn_map(), 'code'), true)) {
+            fail('Choose the building the café is in.');
+        }
+        if ($k === 'cafe_email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) {
+            fail('Enter a valid café e-mail.');
+        }
+        $vals[$k] = $v;
+    }
+    if (isset($in['open_time'], $in['close_time'], $in['open_days'])) {
+        if ($in['close_time'] <= $in['open_time']) {
+            fail('Closing time must be after opening time.');
+        }
+        $vals['cafe_hours'] = clean_text($in['open_days'], 30) . '|' . $in['open_time'] . '|' . $in['close_time'];
+    }
+    Store::transaction(function (StoreTx $tx) use ($admin, $vals) {
+        $old = [];
+        $new = [];
+        foreach ($vals as $k => $v) {
+            $s = $tx->find('system_settings', ['setting_key' => $k]);
+            if ($s && (string) $s['setting_value'] === (string) $v) {
+                continue;
+            }
+            $old[$k] = $s['setting_value'] ?? null;
+            $new[$k] = $v;
+            if ($s) {
+                $tx->update('system_settings', ['setting_key' => $k], ['setting_value' => $v, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+            } else {
+                $tx->insert('system_settings', ['setting_key' => $k, 'setting_value' => $v, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+            }
+        }
+        if ($new) {
+            audit_tx($tx, 'UPDATE', 'Settings', 'system_settings', null, 'Changed ' . implode(', ', array_map(fn ($k) => str_replace('_', ' ', $k), array_keys($new))), $old, $new);
+        }
+    });
+}

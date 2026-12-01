@@ -1,0 +1,52 @@
+<?php
+/**
+ * Signed-in layout: the navigation panel on the left, content on the right.
+ * The panel lists the pages of every role the account holds; its burger button shrinks it to icons.
+ *
+ * Expects: $active (page key), $page_title, optional $page_subtitle (HTML), $page_actions (HTML),
+ * $page_css, $page_js, $page_data, $show_cart (bool: the Cart item in the panel opens the cart here), $page_class, $topbar_extra (HTML).
+ */
+$me = current_user();
+$codes = user_role_codes((int) $me['user_id']);
+$page_css = array_merge(['styles/app.css'], $page_css ?? []);
+$body_class = trim('app ' . ($body_class ?? ''));
+require ROOT_PATH . '/components/head.php';
+$notes = my_notifications((int) $me['user_id']);
+$unreadNotes = unread_notifications((int) $me['user_id']);
+$counts = [];
+if (in_array('STAFF', $codes, true)) {
+    $q = staff_queue((int) $me['user_id']);
+    $counts['staff.orders'] = count($q['PLACED']);
+}
+$flashes = take_flashes();
+?>
+<div class="shell">
+    <div class="main">
+        <header class="topbar">
+            <button type="button" class="icon-btn nav-burger" data-nav-open aria-label="Open the menu" aria-controls="sidenav"><?= icon('menu') ?></button>
+            <div class="topbar-title">
+                <h1><?= e($page_title) ?></h1>
+                <?php if (!empty($page_subtitle)): ?><p class="topbar-sub"><?= $page_subtitle ?></p><?php endif; ?>
+            </div>
+            <div class="topbar-actions">
+                <?= $page_actions ?? '' ?>
+                <details class="dropdown notif">
+                    <summary class="icon-btn" aria-label="Notifications"><?= icon('bell') ?><?php if ($unreadNotes): ?><span class="count-dot"><?= $unreadNotes > 9 ? '9+' : $unreadNotes ?></span><?php endif; ?></summary>
+                    <div class="dropdown-panel notif-panel">
+                        <div class="spread notif-head"><strong>Notifications</strong><?php if ($unreadNotes): ?><button class="link-btn small" data-read-all>Mark all read</button><?php endif; ?></div>
+                        <?php if (!$notes): ?>
+                            <p class="muted small notif-empty">Updates about your orders show up here.</p>
+                        <?php endif; ?>
+                        <?php foreach ($notes as $n):
+                            $href = $n['order_id'] ? (in_array('CUSTOMER', $codes, true) && (int) (row_by('orders', 'order_id', $n['order_id'])['customer_id'] ?? 0) === (int) $me['user_id']
+                                ? url('pages/customer/orders.php?id=' . $n['order_id']) : (in_array('STAFF', $codes, true) ? url('pages/staff/orders.php?id=' . $n['order_id']) : '#')) : '#'; ?>
+                            <a class="notif-item<?= (int) $n['is_read'] ? '' : ' is-unread' ?>" href="<?= e($href) ?>">
+                                <strong><?= e($n['title']) ?></strong><span><?= e($n['message']) ?></span><small><?= e(rel_time($n['created_at'])) ?></small>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            </div>
+            <?= $topbar_extra ?? '' ?>
+        </header>
+        <main class="page <?= e($page_class ?? '') ?>" id="main">
