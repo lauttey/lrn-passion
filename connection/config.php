@@ -52,6 +52,12 @@ if (!defined('DATA_SOURCE')) {
     define('DATA_SOURCE', 'mock');
 }
 
+// Folder inside lrn-passion where uploaded photos and videos are saved (the web server must be able to write to it).
+// A server can use another folder by defining UPLOADS_DIR in config_staging.php.
+if (!defined('UPLOADS_DIR')) {
+    define('UPLOADS_DIR', 'uploads');
+}
+
 // Google Maps JavaScript API key (enable Maps JavaScript API, Geocoding API and Places API for it).
 // Put it here or in config_staging.php as define('GOOGLE_MAPS_API_KEY', 'AIza...'); and restrict it to your domain.
 // While it is empty, the delivery step uses a built-in Pampanga address form instead of the live map.

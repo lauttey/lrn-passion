@@ -1,7 +1,7 @@
 <?php
 /**
  * Admin uploads for the home page builder and the menu: photos (JPG, PNG, WebP, GIF up to 8 MB)
- * and videos (MP4, WebM up to 40 MB). Files are saved in assets/uploads, which must be writable.
+ * and videos (MP4, WebM up to 40 MB). Files are saved in the uploads folder (lrn-passion/uploads), which the web server must be able to write to.
  * multipart/form-data: file, kind (image | video), module (Home page | Menu)
  */
 require __DIR__ . '/_api.php';

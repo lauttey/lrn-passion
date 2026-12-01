@@ -368,7 +368,7 @@ for pid, gids in sorted(PAG.items()):
     for g in gids:
         row("product_addon_groups", product_id=pid, addon_group_id=g)
 
-FEATURED = [(1, "assets/uploads/feature-butter-croissant.webp", "Baked every morning"), (13, None, "New this month"), (14, None, None),
+FEATURED = [(1, "uploads/feature-butter-croissant.webp", "Baked every morning"), (13, None, "New this month"), (14, None, None),
             (21, None, "The scholars' favorite"), (35, None, "Our best-selling coffee"), (5, None, None)]
 for i_, (pid, img, tag) in enumerate(FEATURED):
     row("featured_items", featured_id=i_ + 1, product_id=pid, custom_image_path=img, tagline=tag, display_order=i_ + 1,
@@ -1158,7 +1158,7 @@ EVENTS = [
     ("Christmas pre-orders: bûche de Noël", "Reserve a chocolate log, a viennoiserie box or a macaron tower for the holidays. Pick up from 20 to 24 December.",
      "assets/images/products/Raspbery.webp", at(dt.date(2026, 12, 1), 7), at(dt.date(2026, 12, 20), 19), "Passion café counter", "Pre-order", "pages/customer/order.php"),
     ("Latte art workshop with the barista scholars", "Two hours at the bar: milk texture, hearts and rosettas. Coffee and a croissant included.",
-     "assets/uploads/event-latte-art.jpg", at(dt.date(2026, 12, 6), 14), at(dt.date(2026, 12, 6), 16), "Passion Building, classroom", None, None),
+     "uploads/event-latte-art.jpg", at(dt.date(2026, 12, 6), 14), at(dt.date(2026, 12, 6), 16), "Passion Building, classroom", None, None),
     ("Batch 2026-B graduation bake sale", "The graduating scholars bake their final menu. Every peso goes to the next batch's training.",
      "assets/images/products/Passion-Croissants.webp", at(dt.date(2027, 1, 29), 9), at(dt.date(2027, 1, 29), 17), "Passion Building lobby", None, None),
 ]

@@ -74,7 +74,7 @@ The café schedule shows the week with days as columns and staff as rows; each c
 - **Full menu**: only the design changes; the items come from **Menu** and availability from **Inventory**.
 - **About us** (story, photo, three numbers), **Events** (past events hide themselves), **Gallery** photos, **Reviews** (from customers who allowed it when rating), **Visit us** (hours and address from **Settings**).
 
-Uploads are saved in `assets/uploads/`, which must be writable. Photos can be up to 8 MB and videos up to 40 MB; for videos raise `upload_max_filesize` and `post_max_size` in `C:\xampp\php\php.ini` to at least `50M` and restart Apache.
+Uploads are saved as files in the **`uploads/`** folder of the project (for example `uploads/latte-art-261201-153012-a1b2c3.jpg`), and the database keeps only that path. The web server must be able to write to it; the folder's `.htaccess` stops any script in it from running. New uploads are ignored by Git, so photos people upload on the test server never end up in the repository; back the folder up together with the database. Photos can be up to 8 MB and videos up to 40 MB; for videos raise `upload_max_filesize` and `post_max_size` in `C:\xampp\php\php.ini` to at least `50M` and restart Apache.
 
 ## Nothing is deleted
 
@@ -146,7 +146,8 @@ lrn-passion/
 ├── includes/              bootstrap, helpers, queries.php (reads), actions.php (writes), site_templates.php
 ├── scripts/               app.js, cart.js, wizard.js, chat.js, lrn-map.js, gmap.js, charts.js, home.js, pages/*.js
 ├── styles/                tokens.css, base.css, app.css, public.css
-├── assets/                fonts, images, product photos, media (demo video), uploads/
+├── assets/                fonts, images, product photos, media (demo video)
+├── uploads/               photos and videos uploaded by admins (only the demo ones are in Git)
 ├── connection/            config.php, db.php (SQL Server), mock_store.php (demo data), schema_map.php
 ├── data/                  mock-db.json; runtime/ holds the working copy
 ├── database/              schema.sql, seed.sql
@@ -158,4 +159,4 @@ Everything works on desktop, tablet and phone widths.
 
 ## Deploying
 
-Upload the folder to the web root except `data/runtime/` and `tools/out/`. The web server must be able to write to `data/runtime/` (demo data) and `assets/uploads/`. The `.htaccess` files block browser access to `data/`, `connection/`, `includes/`, `components/`, `database/` and `tools/`.
+Upload the folder to the web root except `data/runtime/` and `tools/out/`. The web server must be able to write to `data/runtime/` (demo data) and `uploads/`. When you update the code on the server, keep its `uploads/` folder: it holds what people uploaded there. The `.htaccess` files block browser access to `data/`, `connection/`, `includes/`, `components/`, `database/` and `tools/`.

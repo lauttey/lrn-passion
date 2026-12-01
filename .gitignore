@@ -5,6 +5,12 @@ data/runtime/
 connection/config_staging.php
 connection/config.local.php
 
+# photos and videos people upload (keep the folder, its .htaccess and the two demo photos)
+uploads/*
+!uploads/.htaccess
+!uploads/event-latte-art.jpg
+!uploads/feature-butter-croissant.webp
+
 # generator scratch output
 tools/out/
 

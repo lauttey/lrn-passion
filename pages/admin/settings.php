@@ -79,7 +79,7 @@ require ROOT_PATH . '/components/app-start.php';
     <section class="panel">
         <div class="panel-head"><h2>Demo data</h2></div>
         <div class="panel-body row-wrap" style="justify-content:space-between">
-            <p class="small muted" style="max-width:60ch">Everything done in the demo is saved in <code>data/runtime/</code>. Resetting brings back the original demo orders, stock, schedule and home page, with dates moved to today. Uploaded files stay in <code>assets/uploads</code>.</p>
+            <p class="small muted" style="max-width:60ch">Everything done in the demo is saved in <code>data/runtime/</code>. Resetting brings back the original demo orders, stock, schedule and home page, with dates moved to today. Uploaded files stay in <code>uploads/</code>.</p>
             <button type="button" class="btn btn-danger btn-sm" data-reset-demo><?= icon('refresh') ?>Reset demo data</button>
         </div>
     </section>

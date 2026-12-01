@@ -1340,7 +1340,10 @@ function add_gallery_photo(string $path, string $caption): void
     });
 }
 
-/** Save an uploaded file in assets/uploads and return its path. Photos up to 8 MB, videos up to 40 MB. */
+/**
+ * Save an uploaded file in the uploads folder (lrn-passion/uploads) and return its path, e.g.
+ * uploads/latte-art-261201-153012-a1b2c3.jpg. Photos up to 8 MB, videos up to 40 MB.
+ */
 function store_upload(array $file, string $kind, string $module = 'Home page'): string
 {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -1360,26 +1363,27 @@ function store_upload(array $file, string $kind, string $module = 'Home page'): 
         fail("The file is over {$limit} MB.");
     }
     $base = strtolower(preg_replace('/[^a-z0-9]+/i', '-', pathinfo($file['name'], PATHINFO_FILENAME)));
-    $name = trim(mb_substr($base, 0, 40), '-') . '-' . date('ymdHis') . '.' . $types[$mime];
-    $dir = ROOT_PATH . '/assets/uploads';
+    // name, upload time and a random part, so two uploads never overwrite each other
+    $name = (trim(mb_substr($base, 0, 40), '-') ?: 'upload') . '-' . date('ymd-His') . '-' . bin2hex(random_bytes(3)) . '.' . $types[$mime];
+    $dir = ROOT_PATH . '/' . UPLOADS_DIR;
     if (!is_dir($dir)) {
         mkdir($dir, 0775, true);
     }
     $ok = is_uploaded_file($file['tmp_name']) ? move_uploaded_file($file['tmp_name'], "$dir/$name") : copy($file['tmp_name'], "$dir/$name");
     if (!$ok) {
-        fail('The server could not save the file. Check that assets/uploads can be written to.');
+        fail('The server could not save the file. Check that the web server can write to the ' . UPLOADS_DIR . ' folder.');
     }
     Store::transaction(function (StoreTx $tx) use ($name, $kind, $module) {
         audit_tx($tx, 'CREATE', $module, null, null, "Uploaded the {$kind} {$name}");
     });
-    return 'assets/uploads/' . $name;
+    return UPLOADS_DIR . '/' . $name;
 }
 
 /** Photos the admin can pick: product photos and everything uploaded. */
 function media_library(string $kind = 'image'): array
 {
     $out = [];
-    $dirs = $kind === 'video' ? ['assets/uploads', 'assets/media'] : ['assets/uploads', 'assets/images/products', 'assets/images'];
+    $dirs = $kind === 'video' ? [UPLOADS_DIR, 'assets/media'] : [UPLOADS_DIR, 'assets/images/products', 'assets/images'];
     $ext = $kind === 'video' ? ['mp4', 'webm'] : ['jpg', 'jpeg', 'png', 'webp', 'gif'];
     foreach ($dirs as $d) {
         foreach (glob(ROOT_PATH . "/$d/*") ?: [] as $f) {
@@ -1388,7 +1392,8 @@ function media_library(string $kind = 'image'): array
             }
         }
     }
-    usort($out, fn ($a, $b) => [str_starts_with($b['path'], 'assets/uploads'), $b['time']] <=> [str_starts_with($a['path'], 'assets/uploads'), $a['time']]);
+    // uploads first, newest first; then the built-in images
+    usort($out, fn ($a, $b) => [str_starts_with($b['path'], UPLOADS_DIR . '/'), $b['time']] <=> [str_starts_with($a['path'], UPLOADS_DIR . '/'), $a['time']]);
     return $out;
 }
 

@@ -340,7 +340,7 @@ GO
 /* lrnpassion_featured_items: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_featured_items ON;
 INSERT INTO dbo.lrnpassion_featured_items (featured_id, product_id, custom_image_path, tagline, display_order, created_at, archived_at) VALUES
-  (1, 1, N'assets/uploads/feature-butter-croissant.webp', N'Baked every morning', 1, N'2026-11-24 08:30:00', NULL),
+  (1, 1, N'uploads/feature-butter-croissant.webp', N'Baked every morning', 1, N'2026-11-24 08:30:00', NULL),
   (2, 2, NULL, N'Made to order', 2, N'2026-11-24 08:30:00', NULL),
   (3, 3, NULL, N'Made to order', 3, N'2026-11-24 08:30:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_featured_items OFF;
@@ -349,7 +349,7 @@ GO
 SET IDENTITY_INSERT dbo.lrnpassion_site_events ON;
 INSERT INTO dbo.lrnpassion_site_events (event_id, title, description, image_path, starts_at, ends_at, venue, button_label, button_link, is_visible, created_at, updated_at, archived_at) VALUES
   (1, N'Christmas pre-orders: bûche de Noël', N'Reserve a chocolate log, a viennoiserie box or a macaron tower for the holidays. Pick up from 20 to 24 December.', N'assets/images/products/Raspbery.webp', N'2026-12-01 07:00:00', N'2026-12-20 19:00:00', N'Passion café counter', N'Pre-order', N'pages/customer/order.php', 1, N'2026-11-18 10:01:00', NULL, NULL),
-  (2, N'Latte art workshop with the barista scholars', N'Two hours at the bar: milk texture, hearts and rosettas. Coffee and a croissant included.', N'assets/uploads/event-latte-art.jpg', N'2026-12-06 14:00:00', N'2026-12-06 16:00:00', N'Passion Building, classroom', NULL, NULL, 1, N'2026-11-18 10:02:00', NULL, NULL),
+  (2, N'Latte art workshop with the barista scholars', N'Two hours at the bar: milk texture, hearts and rosettas. Coffee and a croissant included.', N'uploads/event-latte-art.jpg', N'2026-12-06 14:00:00', N'2026-12-06 16:00:00', N'Passion Building, classroom', NULL, NULL, 1, N'2026-11-18 10:02:00', NULL, NULL),
   (3, N'Batch 2026-B graduation bake sale', N'The graduating scholars bake their final menu. Every peso goes to the next batch''s training.', N'assets/images/products/Passion-Croissants.webp', N'2027-01-29 09:00:00', N'2027-01-29 17:00:00', N'Passion Building lobby', NULL, NULL, 1, N'2026-11-18 10:03:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_site_events OFF;
 GO
