@@ -1,4 +1,4 @@
-# La Rose Noire Passion (v2)
+# La Rose Noire Passion
 
 Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Trainers (admins) grade shifts, build the home page, manage the menu and users, and read the analytics.
 
