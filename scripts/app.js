@@ -16,7 +16,7 @@
   App.moneyShort = (n) => { n = Number(n || 0); return "₱" + (Number.isInteger(n) ? n.toLocaleString("en-PH") : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
   App.icon = (name) => {
     const p = {
-      plus: '<path d="M12 5v14M5 12h14"/>', bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', truck: '<path d="M3 6.5h11v10H3zM14 10h4l3 3.5v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>', bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', "arrow-right": '<path d="M4 12h15M13 6l6 6-6 6"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>', receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>', flame: '<path d="M12 21c-3.6 0-6-2.6-6-5.8 0-3.5 2.6-5 3.6-8.2 2.3 1.5 3.1 3.4 3.1 5.2 1-.8 1.7-2 1.8-3.4 2 1.7 3.5 4 3.5 6.4 0 3.2-2.4 5.8-6 5.8z"/>', table: '<path d="M3.5 9h17M6 9v10M18 9v10M4.5 9 6.5 5h11l2 4"/>', bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', truck: '<path d="M3 6.5h11v10H3zM14 10h4l3 3.5v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>', bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', "arrow-right": '<path d="M4 12h15M13 6l6 6-6 6"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
       check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="m9.5 4.5 2.5 2 2.5-2M9.5 19.5l2.5-2 2.5 2"/>',
       alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>', pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
       "chevron-left": '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', chat: '<path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/>', send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
@@ -268,8 +268,9 @@
         if (!canPopup || Notification.permission !== "default") { box.innerHTML = ""; box.hidden = true; return; }
         box.hidden = false;
         const big = box.hasAttribute("data-alerts-big");
-        box.innerHTML = (big ? "<p>" + App.icon("bell") + "<span>Get a notification when your order is ready, even with this tab in the background.</span></p>" : "") +
-          "<button type='button' class='btn " + (big ? "btn-primary" : "btn-sm") + "' data-alerts-on>" + (big ? "" : App.icon("bell")) + "Turn on order alerts</button>";
+        const slim = box.hasAttribute("data-alerts-slim");
+        box.innerHTML = (big ? "<p>" + App.icon("bell") + "<span>" + (slim ? "Get notified when it's ready, even with this tab in the background." : "Get a notification when your order is ready, even with this tab in the background.") + "</span></p>" : "") +
+          "<button type='button' class='btn " + (big && !slim ? "btn-primary" : "btn-sm") + "' data-alerts-on>" + (big ? "" : App.icon("bell")) + "Turn on order alerts</button>";
         box.querySelector("[data-alerts-on]").onclick = async () => {
           try {
             const r = await Notification.requestPermission();

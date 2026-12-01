@@ -280,6 +280,39 @@
     return "<a class='btn' href='" + App.esc(u) + "' target='_blank' rel='noopener'>View receipt</a>" +
       "<a class='btn' href='" + App.esc(u + "&download=1") + "' download>Download PDF</a>";
   }
+  /** Receipt as two quiet links ("View receipt · Download PDF") for the customer's order-placed screen. */
+  function receiptTextLinks() {
+    const u = W.receiptUrl + placed.order_id;
+    return "<p class='done-receipt'>" + App.icon("receipt") + "<a href='" + App.esc(u) + "' target='_blank' rel='noopener'>View receipt</a><span aria-hidden='true'>·</span>" +
+      "<a href='" + App.esc(u + "&download=1") + "' download>Download PDF</a></p>";
+  }
+
+  /**
+   * The customer's order status card on the order-placed screen: icon steps (not numbered, so it doesn't look
+   * like the checkout steps), "Now" on the current one, what happens next, and where the order goes.
+   */
+  function statusCard() {
+    const type = st.type;
+    const ready = type === "DELIVERY" ? ["truck", "Out for delivery"] : (type === "PICKUP" ? ["bag", "Ready for pickup"] : ["table", "Ready to serve"]);
+    const steps = [["receipt", "Order placed"], ["flame", "Preparing"], ready, ["check", "Complete"]];
+    const track = "<ol class='ostatus-track'>" + steps.map(([ic, label], i) =>
+      "<li class='" + (i === 0 ? "is-now" : "is-next") + "'><span class='ostatus-dot'>" + App.icon(ic) + "</span><span class='ostatus-label'>" + label +
+      (i === 0 ? "<small>Now</small>" : "") + "</span></li>").join("") + "</ol>";
+    const closed = W.closed && W.closed.when;
+    const next = closed
+      ? "Passion is closed now. The scholars start preparing it when they open, " + App.esc(W.closed.when) + "."
+      : "Next: the scholars start preparing it" + (placed.from_frozen ? ". Part of it is baked to order, so it takes a little longer." : ".");
+    let where;
+    if (type === "DELIVERY") {
+      where = st.area === "LRN" && st.lrnRoom
+        ? ["truck", "A runner brings it to " + st.lrnBuilding.code + " · " + st.lrnRoom.name + (($("[data-w-dept]") || {}).value ? " (" + $("[data-w-dept]").value.trim() + ")" : "") + "."]
+        : ["truck", "A runner brings it to " + (st.map.address || st.map.city || "your pin in Pampanga") + "."];
+    } else if (type === "PICKUP") where = ["bag", "Pick it up at the Passion counter when it's ready."];
+    else where = ["table", "It's served at Passion when it's ready."];
+    return "<section class='ostatus' aria-label='Order status'><h3>Order status</h3>" + track +
+      "<p class='ostatus-next'>" + App.icon(closed ? "clock" : "flame") + "<span>" + next + "</span></p>" +
+      "<p class='ostatus-where'>" + App.icon(where[0]) + "<span>" + App.esc(where[1]) + "</span></p></section>";
+  }
 
   function showDone(toPaymongo) {
     const box = $("[data-pane=done]");
@@ -295,11 +328,15 @@
       box.innerHTML = "<div class='done-mark' style='background:var(--info-soft);color:var(--info)'>" + App.icon("check") + "</div><h2>Taking you to PayMongo…</h2>" +
         "<p class='muted'>Your order " + App.esc(placed.order_number) + " is placed as soon as PayMongo confirms the payment.</p>" + journey;
     } else {
+      // checkout is over: the header drops the checkout steps and just says the order is placed
+      stepsBox.hidden = true;
+      $("#wiz-title").textContent = "Order placed";
+      $("[data-wiz-sub]").textContent = "Thanks" + (W.me && W.me.first_name ? ", " + W.me.first_name : "") + "!";
+      box.classList.add("done-customer");
       box.innerHTML = "<div class='done-mark'>" + App.icon("check") + "</div><h2>Order " + App.esc(placed.order_number) + " is placed</h2>" +
-        "<p class='muted'>" + (W.closed && W.closed.when ? "Passion is closed now, so the scholars will start on it when they open, " + App.esc(W.closed.when) + "." : "The scholars will start preparing it soon.") + " Follow it, and chat with the café, from My orders.</p>" +
-        (placed.from_frozen ? "<p class='avail avail-slow' style='justify-content:center;margin-top:8px'>" + App.icon("snow") + "Part of your order is baked to order, so it takes a little longer.</p>" : "") + journey +
-        "<p class='done-actions'>" + receiptLinks(false) + "<a class='btn' href='" + App.esc(W.myOrdersUrl + placed.order_id) + "'>Follow it in My orders</a></p>" +
-        "<div class='done-alerts' data-alerts-prompt data-alerts-big></div>";
+        "<p class='muted'>Track it and chat with the café from My orders.</p>" +
+        statusCard() + receiptTextLinks() +
+        "<div class='done-alerts' data-alerts-prompt data-alerts-big data-alerts-slim></div>";
       if (window.App && App.alerts) App.alerts.prompts();
     }
     go(STEPS.length - 1);
