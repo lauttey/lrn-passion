@@ -16,7 +16,7 @@
   App.moneyShort = (n) => { n = Number(n || 0); return "₱" + (Number.isInteger(n) ? n.toLocaleString("en-PH") : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
   App.icon = (name) => {
     const p = {
-      plus: '<path d="M12 5v14M5 12h14"/>', "arrow-right": '<path d="M4 12h15M13 6l6 6-6 6"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>', bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', truck: '<path d="M3 6.5h11v10H3zM14 10h4l3 3.5v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>', bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', "arrow-right": '<path d="M4 12h15M13 6l6 6-6 6"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
       check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="m9.5 4.5 2.5 2 2.5-2M9.5 19.5l2.5-2 2.5 2"/>',
       alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>', pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
       "chevron-left": '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', chat: '<path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/>', send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
@@ -231,6 +231,102 @@
     document.querySelectorAll("details.dropdown[open]").forEach((d) => { if (!d.contains(e.target)) d.removeAttribute("open"); });
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll("details.dropdown[open]").forEach((d) => d.removeAttribute("open")); });
+
+  // ---------- order alerts (customers) ----------
+  // Every 15 s (1 min while the tab is in the background) ask for notifications newer than the last one seen.
+  // A new one plays a short chime, shows a toast, updates the bell, and, with permission and the tab in the
+  // background, shows a system notification. Pop-up notifications need https or localhost.
+  App.alerts = (function () {
+    const bell = document.querySelector("[data-notif-watch]");
+    const canPopup = "Notification" in window && window.isSecureContext;
+    const soundKey = "passion.alertSound";
+    const soundOn = () => { try { return localStorage.getItem(soundKey) !== "off"; } catch (e) { return true; } };
+    let audio = null;
+    function chime() {
+      if (!soundOn()) return;
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        const t = audio.currentTime;
+        [[880, 0], [1318.5, 0.16]].forEach(([f, at]) => {
+          const o = audio.createOscillator();
+          const g = audio.createGain();
+          o.type = "sine"; o.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, t + at);
+          g.gain.exponentialRampToValueAtTime(0.25, t + at + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.45);
+          o.connect(g).connect(audio.destination);
+          o.start(t + at); o.stop(t + at + 0.5);
+        });
+      } catch (e) { /* no sound available */ }
+      if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+    }
+    // browsers only allow sound after the person has used the page once
+    document.addEventListener("pointerdown", () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) { /* ignore */ } }, { once: true });
+
+    function prompts() {
+      document.querySelectorAll("[data-alerts-prompt]").forEach((box) => {
+        if (!canPopup || Notification.permission !== "default") { box.innerHTML = ""; box.hidden = true; return; }
+        box.hidden = false;
+        const big = box.hasAttribute("data-alerts-big");
+        box.innerHTML = (big ? "<p>" + App.icon("bell") + "<span>Get a notification when your order is ready, even with this tab in the background.</span></p>" : "") +
+          "<button type='button' class='btn " + (big ? "btn-primary" : "btn-sm") + "' data-alerts-on>" + (big ? "" : App.icon("bell")) + "Turn on order alerts</button>";
+        box.querySelector("[data-alerts-on]").onclick = async () => {
+          try {
+            const r = await Notification.requestPermission();
+            App.toast(r === "granted" ? "Order alerts are on. We'll let you know when your order moves along." : "Alerts stay off. You can turn them on in your browser's site settings.");
+          } catch (e) { /* ignore */ }
+          prompts();
+        };
+      });
+    }
+
+    function show(n) {
+      const P = window.PAGE || {};
+      chime();
+      const here = P.order && n.order_id === P.order.id;   // the order page reloads itself with its own message
+      if (!here) App.toast(n.title + ": " + n.message);
+      if (canPopup && Notification.permission === "granted" && document.hidden) {
+        try {
+          const pop = new Notification(n.title, { body: n.message, tag: "passion-order-" + (n.order_id || n.id), icon: App.url("assets/images/favicon.svg") });
+          pop.onclick = () => { window.focus(); if (n.url && n.url !== "#") location.href = n.url; pop.close(); };
+        } catch (e) { /* ignore */ }
+      }
+      const list = document.querySelector("[data-notif-list]");
+      if (list) {
+        const empty = list.querySelector(".notif-empty");
+        if (empty) empty.remove();
+        list.insertAdjacentHTML("afterbegin", "<a class='notif-item is-unread' href='" + App.esc(n.url) + "'><strong>" + App.esc(n.title) + "</strong><span>" + App.esc(n.message) + "</span><small>" + App.esc(n.time) + "</small></a>");
+      }
+    }
+
+    function start() {
+      if (!bell) return;
+      const sound = document.querySelector("[data-alert-sound]");
+      if (sound) {
+        sound.checked = soundOn();
+        sound.addEventListener("change", () => { try { localStorage.setItem(soundKey, sound.checked ? "on" : "off"); } catch (e) { /* ignore */ } });
+      }
+      let last = Number(bell.dataset.notifLast || 0);
+      let timer = null;
+      const poll = async () => {
+        clearTimeout(timer);
+        try {
+          const r = await App.api("api/account.php", { action: "poll_notifications", after: last });
+          r.items.forEach((n) => { last = Math.max(last, n.id); show(n); });
+          const sum = bell.querySelector("summary");
+          let dot = sum.querySelector(".count-dot");
+          if (r.unread && !dot) { dot = document.createElement("span"); dot.className = "count-dot"; sum.appendChild(dot); }
+          if (dot) { if (r.unread) dot.textContent = r.unread > 9 ? "9+" : r.unread; else dot.remove(); }
+        } catch (e) { /* signed out or offline: try again later */ }
+        timer = setTimeout(poll, document.hidden ? 60000 : 15000);
+      };
+      timer = setTimeout(poll, 15000);
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+      prompts();
+    }
+    return { start, prompts, chime };
+  })();
+  App.alerts.start();
 
   document.querySelectorAll("[data-read-all]").forEach((b) => b.addEventListener("click", async (e) => {
     e.preventDefault();

@@ -25,7 +25,8 @@ $page_title = 'Orders';
 $page_subtitle = '<span class="live-dot" data-live>Live</span> · ' . count($queue['PLACED']) . ' new, ' . count($queue['PREPARING']) . ' preparing, ' . count($queue['READY']) . ' ready';
 $page_actions = '<a class="btn" href="' . e(page_url('staff.pos')) . '">' . icon('register') . '<span class="btn-label">New POS order</span></a>';
 $page_js = ['scripts/chat.js', 'scripts/order-popup.js', 'scripts/pages/board.js'];
-$page_data = ['version' => queue_version(), 'open' => (int) ($_GET['id'] ?? 0), 'self' => url('pages/staff/orders.php')];
+$page_data = ['version' => queue_version(), 'open' => (int) ($_GET['id'] ?? 0), 'self' => url('pages/staff/orders.php'),
+    'runners' => delivery_runners(), 'me' => (int) $me['user_id']];
 $page_class = 'page-board';
 require ROOT_PATH . '/components/app-start.php';
 ?>

@@ -66,8 +66,34 @@
 
   // ---- cart pane ----
   const linesBox = $("[data-cart-lines]");
+  // delivery fees and the Pampanga minimum, before checkout
+  const feesBox = $("[data-cart-fees]");
+  const paintFees = () => {
+    if (!feesBox) return;
+    const f = W.fees;
+    const sub = Cart.subtotal();
+    const rows = [];
+    if (f.lrn_on) rows.push(["building", "Delivery inside La Rose Noire", Number(f.lrn) ? App.money(f.lrn) : "Free", ""]);
+    if (f.outside_on) {
+      const min = Number(f.min_outside || 0);
+      const short = Math.round((min - sub) * 100) / 100;
+      rows.push(["truck", "Delivery in Pampanga", App.money(f.outside),
+        min ? (short > 0 ? "Add " + App.money(short) + " more to reach the " + App.money(min) + " minimum" : "Minimum of " + App.money(min) + " reached") : "", min && short > 0 ? "is-short" : "is-ok"]);
+    }
+    rows.push(["bag", "Pick up or dine in", "No fee", ""]);
+    feesBox.hidden = !Cart.lines.length;
+    feesBox.innerHTML = rows.map(([ic, label, price, note, cls]) =>
+      "<div class='fee-row'>" + App.icon(ic) + "<span class='fee-label'>" + App.esc(label) + (note ? "<small class='" + (cls || "") + "'>" + App.esc(note) + "</small>" : "") + "</span><strong>" + App.esc(price) + "</strong></div>").join("");
+  };
+  const closedBox = $("[data-cart-closed]");
+  if (closedBox && W.closed) {
+    closedBox.hidden = false;
+    closedBox.innerHTML = App.icon("clock") + "<span><strong>Passion is closed right now" + (W.closed.note ? " · " + App.esc(W.closed.note) : "") + ".</strong> " +
+      (W.closed.when ? "Order ahead: we'll start on it when we open, " + App.esc(W.closed.when) + "." : "") + "</span>";
+  }
   const paintCart = () => {
     if (linesBox) Cart.renderLines(linesBox);
+    paintFees();
     const note = $("[data-cart-note-wrap]");
     if (note) note.hidden = !Cart.lines.length;
     paintTotals();
@@ -270,9 +296,11 @@
         "<p class='muted'>Your order " + App.esc(placed.order_number) + " is placed as soon as PayMongo confirms the payment.</p>" + journey;
     } else {
       box.innerHTML = "<div class='done-mark'>" + App.icon("check") + "</div><h2>Order " + App.esc(placed.order_number) + " is placed</h2>" +
-        "<p class='muted'>The scholars will start preparing it soon. Follow it, and chat with the café, from My orders.</p>" +
+        "<p class='muted'>" + (W.closed && W.closed.when ? "Passion is closed now, so the scholars will start on it when they open, " + App.esc(W.closed.when) + "." : "The scholars will start preparing it soon.") + " Follow it, and chat with the café, from My orders.</p>" +
         (placed.from_frozen ? "<p class='avail avail-slow' style='justify-content:center;margin-top:8px'>" + App.icon("snow") + "Part of your order is baked to order, so it takes a little longer.</p>" : "") + journey +
-        "<p class='done-actions'>" + receiptLinks(false) + "<a class='btn' href='" + App.esc(W.myOrdersUrl + placed.order_id) + "'>Follow it in My orders</a></p>";
+        "<p class='done-actions'>" + receiptLinks(false) + "<a class='btn' href='" + App.esc(W.myOrdersUrl + placed.order_id) + "'>Follow it in My orders</a></p>" +
+        "<div class='done-alerts' data-alerts-prompt data-alerts-big></div>";
+      if (window.App && App.alerts) App.alerts.prompts();
     }
     go(STEPS.length - 1);
     btnNext.hidden = toPaymongo;

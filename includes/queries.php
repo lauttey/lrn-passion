@@ -122,7 +122,7 @@ function availability(array $p, ?array $stock = null): array
     }
     if ($frozen > 0) {
         $min = (int) ($p['bake_minutes'] ?? 20);
-        return ['code' => 'TAKES_LONGER', 'label' => 'Takes longer', 'note' => "Baked to order, about {$min} min more", 'ready' => 0, 'frozen' => $frozen, 'max' => $frozen];
+        return ['code' => 'TAKES_LONGER', 'label' => 'Takes longer', 'note' => "Baked to order, about {$min} min more", 'ready' => 0, 'frozen' => $frozen, 'max' => $frozen, 'minutes' => $min];
     }
     return ['code' => 'UNAVAILABLE', 'label' => 'Unavailable', 'note' => 'Sold out for today', 'ready' => 0, 'frozen' => 0, 'max' => 0];
 }
@@ -227,6 +227,29 @@ function menu_for_js(): array
     return $out;
 }
 
+/**
+ * The items of one of the customer's past orders, ready to go back in the cart ("Order again"):
+ * product, size, add-ons, quantity and note. The Order page checks them against today's menu.
+ */
+function reorder_lines(int $userId, int $orderId): ?array
+{
+    $o = row_by('orders', 'order_id', $orderId);
+    if (!$o || (int) $o['customer_id'] !== $userId) {
+        return null;
+    }
+    $addons = group_by(rows('order_item_addons'), 'order_item_id');
+    $lines = [];
+    foreach (sort_by(rows_where('order_items', 'order_id', $orderId), 'order_item_id') as $it) {
+        $lines[] = [
+            'id' => (int) $it['product_id'], 'name' => $it['product_name'], 'qty' => (int) $it['quantity'],
+            'size' => $it['size_id'] ? (int) $it['size_id'] : null, 'size_name' => $it['size_name'],
+            'addons' => array_map(fn ($a) => (int) $a['addon_id'], $addons[$it['order_item_id']] ?? []),
+            'note' => (string) ($it['special_instructions'] ?? ''),
+        ];
+    }
+    return ['number' => $o['order_number'], 'lines' => $lines];
+}
+
 // ───────────────────────────── La Rose Noire compound map ─────────────────────────────
 
 /** A building's outline as [[x, y], ...] in % of the map (its box when no outline is saved). */
@@ -329,7 +352,7 @@ function order_journey(array $order, ?array $history = null): array
     $steps = [
         ['key' => 'PLACED', 'label' => 'Order placed'],
         ['key' => 'PREPARING', 'label' => 'Preparing'],
-        ['key' => 'READY', 'label' => ready_label($order['order_type'])],
+        ['key' => 'READY', 'label' => ready_label($order['order_type']), 'who' => $order['runner_name'] ?? null],
         ['key' => 'COMPLETED', 'label' => 'Complete'],
         ['key' => 'RATED', 'label' => 'Rated'],
     ];
@@ -387,6 +410,7 @@ function order_full(int $orderId): ?array
     $o['history'] = sort_by(rows_where('order_status_history', 'order_id', $orderId), 'changed_at');
     $o['rating'] = row_by('order_ratings', 'order_id', $orderId);
     $o['customer'] = $o['customer_id'] ? (users_by_id()[$o['customer_id']] ?? null) : null;
+    $o['runner_name'] = $o['delivery'] && $o['delivery']['runner_id'] ? user_name((int) $o['delivery']['runner_id']) : null;
     $o['journey'] = order_journey($o, $o['history']);
     $o['frozen_pieces'] = array_sum(array_map(fn ($i) => (int) $i['from_frozen_qty'], $items));
     return $o;
@@ -450,6 +474,7 @@ function customer_orders(int $userId): array
     $items = group_by(rows('order_items'), 'order_id');
     $hist = group_by(rows('order_status_history'), 'order_id');
     $ratings = index_by(rows('order_ratings'), 'order_id');
+    $deliv = index_by(rows('order_deliveries'), 'order_id');
     $unread = unread_map($userId, 'CUSTOMER');
     $ongoing = [];
     $past = [];
@@ -457,6 +482,8 @@ function customer_orders(int $userId): array
         $o['status_code'] = status_code((int) $o['status_id']);
         $o['status_label'] = status_label($o);
         $o['items'] = sort_by($items[$o['order_id']] ?? [], 'order_item_id');
+        $d = $deliv[$o['order_id']] ?? null;
+        $o['runner_name'] = $d && $d['runner_id'] ? user_name((int) $d['runner_id']) : null;
         $o['journey'] = order_journey($o, $hist[$o['order_id']] ?? []);
         $o['rating'] = $ratings[$o['order_id']] ?? null;
         $o['unread'] = $unread[(int) $o['order_id']] ?? 0;
@@ -569,6 +596,40 @@ function order_history(array $f): array
     }
     usort($out, fn ($a, $b) => strcmp($b['placed_at'] ?? $b['created_at'], $a['placed_at'] ?? $a['created_at']));
     return ['orders' => $out, 'sales' => $sales, 'cancelled' => $cancelled];
+}
+
+/**
+ * Staff who can take a delivery, for the "Who's taking it?" question on the board: those on the Runner station
+ * today first, then the others on duty today, then everyone else with the Staff role.
+ */
+function delivery_runners(): array
+{
+    $today = today();
+    $runnerStations = [];
+    foreach (live_rows('stations') as $s) {
+        if (stripos($s['station_name'] . ' ' . $s['short_name'], 'runner') !== false) {
+            $runnerStations[(int) $s['station_id']] = true;
+        }
+    }
+    $links = group_by(live_rows('duty_assignment_stations'), 'assignment_id');
+    $rank = [];
+    foreach (live_rows('duty_assignments') as $a) {
+        if ($a['duty_date'] !== $today || $a['duty_type'] !== 'WORK') {
+            continue;
+        }
+        $isRunner = false;
+        foreach ($links[$a['assignment_id']] ?? [] as $l) {
+            $isRunner = $isRunner || isset($runnerStations[(int) $l['station_id']]);
+        }
+        $rank[(int) $a['staff_id']] = $isRunner ? 0 : 1;
+    }
+    $out = [];
+    foreach (staff_members() as $s) {
+        $r = $rank[(int) $s['user_id']] ?? 2;
+        $out[] = ['id' => (int) $s['user_id'], 'name' => $s['name'], 'note' => [0 => 'Runner today', 1 => 'On duty today', 2 => ''][$r], 'rank' => $r];
+    }
+    usort($out, fn ($a, $b) => [$a['rank'], $a['name']] <=> [$b['rank'], $b['name']]);
+    return $out;
 }
 
 /** A fingerprint of everything on the staff board, so the page can refresh only when something changed. */
@@ -875,12 +936,173 @@ function home_reviews(int $minRating = 4, int $count = 3): array
     return array_slice($out, 0, $count);
 }
 
+// ── Opening hours ──
+// Settings keep one opening and closing time (cafe_hours: "days text|07:00|19:00") and the usual opening days
+// (cafe_open_days: ISO weekdays "1,2,3,4,5,6"). cafe_special_days lists dates that differ: closed on a usual
+// open day, or open on a usual day off. Orders can be placed while the café is closed; they are prepared from
+// the next opening.
+
+const WEEKDAY_NAMES = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
+
+/** The usual opening days, as ISO weekday numbers (1 = Monday … 7 = Sunday). */
+function cafe_open_weekdays(): array
+{
+    static $days = null;
+    if ($days !== null) {
+        return $days;
+    }
+    $raw = setting('cafe_open_days', null);
+    if ($raw === null || $raw === '') {
+        // older data: read the days text of cafe_hours, e.g. "Mon–Sat" or "Mon–Fri, Sun"
+        $text = explode('|', (string) setting('cafe_hours', 'Mon–Sun|07:00|19:00'))[0];
+        $days = [];
+        $idx = array_flip(WEEKDAY_NAMES);
+        foreach (preg_split('/\s*,\s*/', $text) as $part) {
+            $ends = preg_split('/\s*[–-]\s*/u', trim($part));
+            $a = $idx[mb_substr($ends[0] ?? '', 0, 3)] ?? null;
+            $b = $idx[mb_substr($ends[1] ?? $ends[0] ?? '', 0, 3)] ?? $a;
+            if ($a) {
+                for ($d = $a; ; $d = $d % 7 + 1) {
+                    $days[] = $d;
+                    if ($d === $b) {
+                        break;
+                    }
+                }
+            }
+        }
+        $days = $days ? array_values(array_unique($days)) : [1, 2, 3, 4, 5, 6, 7];
+    } else {
+        $days = array_values(array_filter(array_map('intval', explode(',', (string) $raw)), fn ($d) => $d >= 1 && $d <= 7));
+    }
+    sort($days);
+    return $days;
+}
+
+/** "Mon–Sun" becomes "Every day"; "Mon–Sat"; "Mon–Fri, Sun"; "Closed" for none. */
+function weekdays_text(array $days): string
+{
+    sort($days);
+    if (count($days) === 7) {
+        return 'Every day';
+    }
+    if (!$days) {
+        return 'Closed';
+    }
+    $parts = [];
+    $run = [$days[0]];
+    for ($i = 1, $n = count($days); $i <= $n; $i++) {
+        if ($i < $n && $days[$i] === end($run) + 1) {
+            $run[] = $days[$i];
+            continue;
+        }
+        $parts[] = count($run) >= 3 ? WEEKDAY_NAMES[$run[0]] . '–' . WEEKDAY_NAMES[end($run)] : implode(', ', array_map(fn ($d) => WEEKDAY_NAMES[$d], $run));
+        $run = $i < $n ? [$days[$i]] : [];
+    }
+    return implode(', ', $parts);
+}
+
+/** Dates that differ from the usual days: date => ['open' => bool, 'note' => ?string]. */
+function cafe_special_days(): array
+{
+    $out = [];
+    foreach (live_rows('cafe_special_days') as $d) {
+        $out[$d['special_date']] = ['open' => (bool) (int) $d['is_open'], 'note' => $d['note']];
+    }
+    return $out;
+}
+
+/** Is the café open at all on $date (Y-m-d)? With the note of a special date. */
+function cafe_day(string $date): array
+{
+    $special = cafe_special_days()[$date] ?? null;
+    if ($special) {
+        return ['open' => $special['open'], 'note' => $special['note'], 'special' => true];
+    }
+    return ['open' => in_array((int) date('N', strtotime($date)), cafe_open_weekdays(), true), 'note' => null, 'special' => false];
+}
+
+/** Opening and closing time ('07:00', '19:00'). */
+function cafe_times(): array
+{
+    [, $open, $close] = array_pad(explode('|', (string) setting('cafe_hours', 'Mon–Sun|07:00|19:00')), 3, '');
+    return [$open ?: '07:00', $close ?: '19:00'];
+}
+
+/** Is the café open at $at (Y-m-d H:i:s)? */
+function cafe_open_at(string $at): bool
+{
+    [$open, $close] = cafe_times();
+    $t = substr($at, 11, 5);
+    return cafe_day(substr($at, 0, 10))['open'] && $t >= $open && $t < $close;
+}
+
+/** The next time the café opens at or after $from (Y-m-d H:i:s), or null when nothing in the next 60 days. */
+function next_opening(string $from): ?string
+{
+    [$open] = cafe_times();
+    $date = substr($from, 0, 10);
+    for ($i = 0; $i <= 60; $i++) {
+        $d = date('Y-m-d', strtotime("$date +$i days"));
+        if (!cafe_day($d)['open']) {
+            continue;
+        }
+        $at = $d . ' ' . $open . ':00';
+        if ($at >= $from || ($i === 0 && cafe_open_at($from))) {
+            return $at >= $from ? $at : $from;
+        }
+    }
+    return null;
+}
+
+/** "today at 7:00 AM", "tomorrow at 7:00 AM", "Wed, Dec 3 at 7:00 AM" */
+function when_text(string $at): string
+{
+    $d = substr($at, 0, 10);
+    $time = date('g:i A', strtotime($at));
+    if ($d === today()) {
+        return 'today at ' . $time;
+    }
+    if ($d === date('Y-m-d', strtotime(today() . ' +1 day'))) {
+        return 'tomorrow at ' . $time;
+    }
+    return date('D, M j', strtotime($d)) . ' at ' . $time;
+}
+
+/**
+ * Opening hours for the site: days text, times, whether it's open now, and when it opens next
+ * (next_open, next_open_text) plus today's special note (e.g. closed for Christmas).
+ */
 function cafe_hours(): array
 {
-    [$days, $open, $close] = array_pad(explode('|', (string) setting('cafe_hours', 'Mon–Sun|07:00|19:00')), 3, '');
-    $isOpen = date('H:i') >= $open && date('H:i') < $close;
-    return ['days' => $days, 'open' => $open, 'close' => $close, 'is_open' => $isOpen,
-        'text' => $days . ', ' . date('g:i A', strtotime($open)) . ' – ' . date('g:i A', strtotime($close))];
+    static $h = null;
+    if ($h !== null) {
+        return $h;
+    }
+    [$open, $close] = cafe_times();
+    $days = weekdays_text(cafe_open_weekdays());
+    $now = now();
+    $isOpen = cafe_open_at($now);
+    $next = $isOpen ? null : next_opening($now);
+    $today = cafe_day(today());
+    return $h = [
+        'days' => $days, 'open' => $open, 'close' => $close, 'is_open' => $isOpen,
+        'text' => $days . ', ' . date('g:i A', strtotime($open)) . ' – ' . date('g:i A', strtotime($close)),
+        'next_open' => $next, 'next_open_text' => $next ? when_text($next) : null,
+        'today_note' => !$today['open'] ? $today['note'] : null,
+    ];
+}
+
+/**
+ * When the café should start on an order: when it was placed, or the next opening if it was placed while
+ * the café was closed.
+ */
+function order_start_at(array $o): string
+{
+    $placed = $o['placed_at'] ?? $o['created_at'];
+    if (($o['order_channel'] ?? 'ONLINE') !== 'ONLINE' || cafe_open_at($placed)) {
+        return $placed;
+    }
+    return next_opening($placed) ?? $placed;
 }
 
 // ───────────────────────────── notifications ─────────────────────────────
@@ -1079,7 +1301,8 @@ function wizard_data(array $me, string $mode): array
         'mode' => $mode,
         'api' => $mode === 'pos' ? 'api/pos.php' : 'api/orders.php',
         'fees' => ['outside' => (float) setting('delivery_fee_outside', 49), 'lrn' => (float) setting('delivery_fee_lrn', 0),
-            'min_outside' => (float) setting('delivery_min_outside', 0)],
+            'min_outside' => (float) setting('delivery_min_outside', 0),
+            'lrn_on' => (bool) (int) setting('delivery_lrn_enabled', 1), 'outside_on' => (bool) (int) setting('delivery_outside_enabled', 1)],
         'lrn' => lrn_map(),
         'places' => pampanga_places(),
         'center' => [(float) setting('cafe_lat', 15.0286), (float) setting('cafe_lng', 120.6898)],
@@ -1091,6 +1314,9 @@ function wizard_data(array $me, string $mode): array
     ];
     if ($mode === 'online') {
         $data['me'] = ['first_name' => $me['first_name'], 'last_name' => $me['last_name'], 'contact_number' => $me['contact_number']];
+        // closed now: orders placed are prepared from the next opening
+        $hours = cafe_hours();
+        $data['closed'] = $hours['is_open'] ? null : ['when' => $hours['next_open_text'], 'note' => $hours['today_note']];
         // start from the customer's last delivery inside La Rose Noire, if any
         $mine = array_values(array_filter(rows('orders'), fn ($o) => (int) $o['customer_id'] === (int) $me['user_id'] && $o['order_type'] === 'DELIVERY'));
         usort($mine, fn ($a, $b) => strcmp($b['created_at'], $a['created_at']));

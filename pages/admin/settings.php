@@ -3,7 +3,8 @@
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('admin.settings');
 
-[$days, $open, $close] = array_pad(explode('|', (string) setting('cafe_hours', 'Mon–Sun|07:00|19:00')), 3, '');
+[$open, $close] = cafe_times();
+$openDays = cafe_open_weekdays();
 $v = fn ($k) => e((string) setting($k, ''));
 $on = fn ($k) => (int) setting($k, 1) ? ' checked' : '';
 $mapsKey = GOOGLE_MAPS_API_KEY !== '';
@@ -13,6 +14,7 @@ $active = 'admin.settings';
 $page_title = 'Settings';
 $page_subtitle = 'What customers see about the café, and how ordering works';
 $page_js = ['scripts/pages/settings.js'];
+$page_data = ['calendar' => ['weekdays' => $openDays, 'special' => cafe_special_days(), 'today' => today(), 'open' => $open, 'close' => $close]];
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <form class="settings" id="settings-form" novalidate>
@@ -31,11 +33,40 @@ require ROOT_PATH . '/components/app-start.php';
     </section>
 
     <section class="panel">
-        <div class="panel-head"><h2>Opening hours</h2><span class="small muted">Orders placed while closed are prepared when the café opens</span></div>
-        <div class="panel-body form-grid form-grid-3">
-            <div class="field"><label for="s-days">Days</label><input class="input" id="s-days" name="open_days" maxlength="30" value="<?= e($days) ?>" placeholder="Mon–Sat"></div>
-            <div class="field"><label for="s-open">Opens</label><input class="input" id="s-open" name="open_time" type="time" value="<?= e($open) ?>"></div>
-            <div class="field"><label for="s-close">Closes</label><input class="input" id="s-close" name="close_time" type="time" value="<?= e($close) ?>"></div>
+        <div class="panel-head"><h2>Opening hours</h2><span class="small muted">Customers can still order while the café is closed; those orders are prepared when it opens</span></div>
+        <div class="panel-body">
+            <div class="field">
+                <span class="label">Usually open on</span>
+                <div class="weekday-picks" role="group" aria-label="Usual opening days">
+                    <?php foreach (WEEKDAY_NAMES as $n => $name): ?>
+                    <label class="weekday-pick"><input type="checkbox" name="open_weekdays" value="<?= $n ?>"<?= in_array($n, $openDays, true) ? ' checked' : '' ?> data-weekday><span><?= e($name) ?></span></label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <div class="form-grid" style="margin-top:14px;max-width:420px">
+                <div class="field"><label for="s-open">Opens</label><input class="input" id="s-open" name="open_time" type="time" value="<?= e($open) ?>" required></div>
+                <div class="field"><label for="s-close">Closes</label><input class="input" id="s-close" name="close_time" type="time" value="<?= e($close) ?>" required></div>
+            </div>
+            <p class="help" style="margin-top:8px">Every open day uses these hours. Save to apply changes to the days and hours.</p>
+
+            <div class="cal" data-cal>
+                <div class="cal-head">
+                    <div>
+                        <h3>Calendar</h3>
+                        <p class="small muted">Click a date to close the café that day (a holiday or an event), or to open on a usual day off. Changes on the calendar save straight away.</p>
+                    </div>
+                    <div class="cal-nav">
+                        <button type="button" class="icon-btn" data-cal-prev aria-label="Previous month"><?= icon('chevron-left') ?></button>
+                        <strong data-cal-title></strong>
+                        <button type="button" class="icon-btn" data-cal-next aria-label="Next month"><?= icon('chevron-right') ?></button>
+                    </div>
+                </div>
+                <div class="cal-grid" data-cal-grid role="grid"></div>
+                <div class="cal-legend">
+                    <span><i class="lg-open"></i>Open</span><span><i class="lg-off"></i>Usual day off</span>
+                    <span><i class="lg-closed"></i>Closed on this date</span><span><i class="lg-extra"></i>Open on a usual day off</span>
+                </div>
+            </div>
         </div>
     </section>
 

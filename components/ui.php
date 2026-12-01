@@ -109,6 +109,19 @@ function chat_button(array $o, int $unread = 0, string $class = 'btn', bool $lab
         . '<span class="chat-count" data-chat-count' . ($unread ? '' : ' hidden') . '>' . $unread . '</span></button>';
 }
 
+/** Where a notification leads: the customer's order page for their own orders, the board for staff. */
+function notification_link(array $n, array $me): string
+{
+    if (!$n['order_id']) {
+        return '#';
+    }
+    $codes = user_role_codes((int) $me['user_id']);
+    if (in_array('CUSTOMER', $codes, true) && (int) (row_by('orders', 'order_id', $n['order_id'])['customer_id'] ?? 0) === (int) $me['user_id']) {
+        return url('pages/customer/orders.php?id=' . $n['order_id']);
+    }
+    return in_array('STAFF', $codes, true) ? url('pages/staff/orders.php?id=' . $n['order_id']) : '#';
+}
+
 /** Buttons to view and download an order's receipt (pages/receipt.php). */
 function receipt_buttons(array $o, bool $staff = false, string $size = ''): string
 {
@@ -162,7 +175,8 @@ function avail_chip(array $a, bool $forStaff = false): string
         return $a['note'] && str_starts_with((string) $a['note'], 'Only') ? '<span class="avail avail-low">' . e($a['note']) . '</span>' : '';
     }
     if ($a['code'] === 'TAKES_LONGER') {
-        return '<span class="avail avail-slow" title="' . e($a['note']) . '">' . icon('snow') . ($forStaff ? (int) $a['frozen'] . ' frozen' : 'Takes longer') . '</span>';
+        // customers see how much longer it takes, right on the card
+        return '<span class="avail avail-slow" title="' . e($a['note']) . '">' . icon('clock') . ($forStaff ? (int) $a['frozen'] . ' frozen' : 'Baked to order · about ' . (int) ($a['minutes'] ?? 20) . ' min') . '</span>';
     }
     return '<span class="avail avail-out">' . e($forStaff ? $a['note'] : 'Unavailable') . '</span>';
 }
@@ -205,10 +219,7 @@ function product_card(array $p, string $mode = 'order', array $opts = []): strin
         $h .= '<p class="pcard-desc">' . e($p['description']) . '</p>';
     }
     $h .= '<div class="pcard-foot"><div class="pcard-price"><strong>' . money_short($p['base_price']) . '</strong>' . ($p['sizes'] ? '<span class="faint"> and up</span>' : '');
-    $chip = avail_chip($a, $mode === 'pos' || $mode === 'manage');
-    if ($slow && $mode !== 'pos' && $mode !== 'manage') {
-        $chip = '<span class="avail avail-slow">' . icon('snow') . 'Takes ~' . (int) ($p['bake_minutes'] ?: 20) . ' min longer</span>';
-    }
+    $chip = avail_chip($a, $mode === 'pos' || $mode === 'manage');   // customers: "Baked to order · about 25 min"
     $h .= $chip ? '<div class="pcard-avail">' . $chip . '</div>' : '';
     $h .= '</div>';
     if ($mode === 'order') {
@@ -235,7 +246,7 @@ function journey_html(array $steps, string $size = 'full'): string
     $h = '<ol class="journey journey-' . $size . '">';
     foreach ($steps as $i => $s) {
         $h .= '<li class="jstep is-' . $s['state'] . '"><span class="jdot">' . ($s['state'] === 'done' ? icon('check') : ($s['key'] === 'RATED' ? icon('star') : $i + 1)) . '</span>'
-            . '<span class="jlabel">' . e($s['label']) . ($size === 'full' && $s['time'] ? '<small>' . e(fmt_time($s['time'])) . '</small>' : ($size === 'full' && $s['state'] === 'optional' ? '<small>Optional</small>' : '')) . '</span></li>';
+            . '<span class="jlabel">' . e($s['label']) . ($size === 'full' && $s['time'] ? '<small>' . e(fmt_time($s['time'])) . (!empty($s['who']) && $s['state'] !== 'todo' ? ' · with ' . e(first_word($s['who'])) : '') . '</small>' : ($size === 'full' && $s['state'] === 'optional' ? '<small>Optional</small>' : '')) . '</span></li>';
     }
     return $h . '</ol>';
 }

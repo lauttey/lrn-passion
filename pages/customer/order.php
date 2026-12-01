@@ -20,13 +20,26 @@ $hours = cafe_hours();
 
 $active = 'customer.order';
 $page_title = 'Menu';
-$page_subtitle = e($greet . ', ' . $me['first_name']) . '. ' . ($hours['is_open'] ? 'Passion is open until ' . e(date('g:i A', strtotime($hours['close']))) . '.' : 'Passion is closed now; orders are prepared when it opens.');
+$page_subtitle = e($greet . ', ' . $me['first_name']) . '. ' . ($hours['is_open'] ? 'Passion is open until ' . e(date('g:i A', strtotime($hours['close']))) . '.' : 'Passion is closed right now.');
 $show_cart = true;
 $page_js = ['scripts/cart.js', 'scripts/lrn-map.js', 'scripts/gmap.js', 'scripts/wizard.js', 'scripts/pages/order.js'];
 $page_data = ['menu' => menu_for_js(), 'wizard' => wizard_data($me, 'online')];
+// "Order again" from My orders: ?reorder=<order id> puts that order's items back in the cart
+if (!empty($_GET['reorder'])) {
+    $page_data['reorder'] = reorder_lines((int) $me['user_id'], (int) $_GET['reorder']);
+}
 $wizard_mode = 'online';
 require ROOT_PATH . '/components/app-start.php';
 ?>
+<?php if (!$hours['is_open']): ?>
+<div class="closed-banner" role="status">
+    <span class="closed-icon"><?= icon('clock') ?></span>
+    <div>
+        <strong>Passion is closed right now<?= $hours['today_note'] ? ' · ' . e($hours['today_note']) : '' ?></strong>
+        <span><?= $hours['next_open_text'] ? 'You can still order ahead. We\'ll start on it when we open, ' . e($hours['next_open_text']) . '.' : 'Ordering opens again once the café has new opening days.' ?></span>
+    </div>
+</div>
+<?php endif; ?>
 <?php if ($live): $o = $live[0]; ?>
 <a class="live-strip" href="<?= e(url('pages/customer/orders.php?id=' . $o['order_id'])) ?>">
     <span class="live-strip-dot"></span>

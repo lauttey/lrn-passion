@@ -27,7 +27,7 @@ ACTOR_FKS = {
     ("inventory_batches", "created_by"), ("inventory_movements", "performed_by"), ("orders", "taken_by"), ("orders", "cancelled_by"),
     ("order_status_history", "changed_by"), ("payments", "received_by"), ("order_deliveries", "runner_id"),
     ("site_sections", "updated_by"), ("audit_logs", "user_id"), ("system_settings", "updated_by"),
-    ("schedule_days", "updated_by"),
+    ("schedule_days", "updated_by"), ("cafe_special_days", "updated_by"),
 }
 
 # How each relationship reads from the parent (left) to the child (right).
@@ -53,7 +53,7 @@ VERBS = {
     ("duty_grades", "graded_by"): "graded", ("inventory_batches", "created_by"): "logged", ("inventory_movements", "performed_by"): "moved stock",
     ("orders", "taken_by"): "rang up", ("orders", "cancelled_by"): "cancelled", ("order_status_history", "changed_by"): "changed status",
     ("payments", "received_by"): "received", ("order_deliveries", "runner_id"): "delivered", ("site_sections", "updated_by"): "edited",
-    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed", ("schedule_days", "updated_by"): "switched",
+    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed", ("schedule_days", "updated_by"): "switched", ("cafe_special_days", "updated_by"): "set",
 }
 
 MODULE_DESC = {
@@ -112,7 +112,7 @@ FULL_LAYOUT = dict(
                  dict(t="order_status_history", y=800), dict(t="order_items", y=1180)],
                 [dict(t="order_message_reads", align="last_read_message_id"), dict(t="paymongo_webhook_events", align="payment_id"),
                  dict(t="order_item_addons", align="order_item_id")]],
-        system=[[dict(t="notifications", y=-160)], [dict(t="audit_logs", y=-160)], [dict(t="system_settings", y=-160)]],
+        system=[[dict(t="notifications", y=-160)], [dict(t="audit_logs", y=-160)], [dict(t="system_settings", y=-160), "cafe_special_days"]],
         delivery=[[dict(t="lrn_buildings", y=140)],
                   [dict(t="lrn_rooms", align="building_id")],
                   [dict(t="order_deliveries", align="room_id")]],

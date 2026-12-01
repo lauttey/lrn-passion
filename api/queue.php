@@ -6,7 +6,7 @@ api_run(function (array $in) {
     $me = api_require_role('STAFF', 'ADMIN');
     switch ($in['action'] ?? '') {
         case 'advance':
-            return advance_order($me, (int) ($in['order_id'] ?? 0));
+            return advance_order($me, (int) ($in['order_id'] ?? 0), !empty($in['runner_id']) ? (int) $in['runner_id'] : null);
         case 'cancel':
             cancel_order($me, (int) ($in['order_id'] ?? 0), 'STAFF', (string) ($in['reason'] ?? ''));
             return [];

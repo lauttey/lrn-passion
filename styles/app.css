@@ -1238,3 +1238,81 @@ html[data-nav="collapsed"] .navlink-cart.has-items { border-radius: var(--r-md);
 .auto-day:has(input:disabled) input { cursor: not-allowed; }
 .sched thead th.is-auto { box-shadow: inset 0 -3px 0 var(--go); }
 .auto-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-pill); background: var(--go-soft); color: var(--go-deep); font-size: .6rem; font-weight: 800; vertical-align: 1px; }
+
+/* My orders: Order again on past orders */
+.reorder-btn { position: relative; z-index: 2; }
+.reorder-btn svg { width: 15px; height: 15px; }
+.ocard-foot .ocard-chat ~ .reorder-btn { margin-left: 0; }
+.runner-picks { display: grid; gap: 8px; margin-top: 12px; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.runner-pick .choice-body { padding: 10px 12px; }
+.ocard-runner { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-13); font-weight: 700; color: var(--teal); }
+.ocard-runner svg { width: 16px; height: 16px; }
+
+/* order alerts */
+.notif-prefs { padding: 8px 14px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; font-size: var(--fs-13); }
+.notif-prefs .check { font-size: var(--fs-13); }
+.notif-prefs [data-alerts-prompt]:empty { display: none; }
+.notif-prefs .btn svg { width: 15px; height: 15px; }
+.done-alerts, .orders-alerts { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r-md); background: var(--blush); }
+.done-alerts { margin-top: 18px; text-align: left; }
+.orders-alerts { margin-bottom: 18px; }
+.done-alerts[hidden], .orders-alerts[hidden], .done-alerts:empty, .orders-alerts:empty { display: none; }
+.done-alerts p, .orders-alerts p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-14); color: var(--ink); flex: 1 1 260px; }
+.done-alerts p svg, .orders-alerts p svg { width: 18px; height: 18px; color: var(--rose-deep); flex: none; }
+
+/* cart: what delivery costs, before checkout */
+.cart-fees { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); display: grid; gap: 8px; }
+.fee-row { display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-13); color: var(--ink-2); }
+.fee-row svg { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--ink-3); }
+.fee-row .fee-label { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.fee-row small { font-size: var(--fs-12); font-weight: 700; }
+.fee-row small.is-short { color: var(--warn); }
+.fee-row small.is-ok { color: var(--ok); }
+.fee-row strong { color: var(--noir); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tcard-age.is-waiting { color: var(--info); }
+
+/* closed: order ahead */
+.closed-banner { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 18px; border-radius: var(--r-md); background: var(--info-soft); color: var(--ink); }
+.closed-banner .closed-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--info); flex: none; }
+.closed-banner .closed-icon svg { width: 18px; height: 18px; }
+.closed-banner strong { display: block; color: var(--noir); }
+.closed-banner span { font-size: var(--fs-14); color: var(--ink-2); }
+.cart-closed { margin-bottom: 12px; }
+.cart-closed[hidden] { display: none; }
+
+/* settings: usual opening days and the opening calendar */
+.weekday-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.weekday-pick { position: relative; }
+.weekday-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.weekday-pick span { display: inline-grid; place-items: center; min-width: 56px; height: 38px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: #fff; font-weight: 700; font-size: var(--fs-13); color: var(--ink-3); cursor: pointer; }
+.weekday-pick input:checked + span { background: var(--go-soft); border-color: var(--go); color: var(--go-deep); }
+.weekday-pick input:focus-visible + span { box-shadow: var(--ring); }
+.cal { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.cal-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.cal-head h3 { font-size: 1.05rem; margin-bottom: 2px; }
+.cal-head p { max-width: 60ch; margin: 0; }
+.cal-nav { display: flex; align-items: center; gap: 6px; }
+.cal-nav strong { min-width: 140px; text-align: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-dow { font-size: var(--fs-12); font-weight: 700; color: var(--ink-3); text-align: center; padding-bottom: 2px; }
+.cal-day { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 7px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+.cal-day:hover:not(:disabled) { border-color: var(--line-strong); box-shadow: 0 2px 8px rgba(36, 18, 25, .06); }
+.cal-day:focus-visible { outline: none; box-shadow: var(--ring); }
+.cal-n { font-weight: 800; font-size: var(--fs-14); font-variant-numeric: tabular-nums; }
+.cal-l { font-size: .68rem; font-weight: 700; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cal-day.is-off { background: #f3eff0; color: var(--ink-3); }
+.cal-day.is-closed { background: var(--bad-soft, #fbe4e4); border-color: var(--bad); color: var(--bad); }
+.cal-day.is-extra { background: var(--go-soft); border-color: var(--go); color: var(--go-deep); }
+.cal-day.is-today { box-shadow: inset 0 0 0 2px var(--rose); }
+.cal-day.is-past { opacity: .45; cursor: default; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: var(--fs-12); color: var(--ink-2); }
+.cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cal-legend i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); }
+.cal-legend .lg-open { background: #fff; }
+.cal-legend .lg-off { background: #f3eff0; }
+.cal-legend .lg-closed { background: var(--bad-soft, #fbe4e4); border-color: var(--bad); }
+.cal-legend .lg-extra { background: var(--go-soft); border-color: var(--go); }
+@media (max-width: 600px) {
+  .cal-day { min-height: 46px; padding: 5px; }
+  .cal-l { display: none; }
+}

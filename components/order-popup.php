@@ -19,10 +19,13 @@ function order_popup_body(array $o, int $unread = 0): string
             <div>
                 <h2><?= e($o['status_label']) ?></h2>
                 <p><?= e(channel_label($o['order_channel'])) ?> · <?= e(type_label($o['order_type'])) ?> · placed <?= e(fmt_datetime($o['placed_at'] ?? $o['created_at'])) ?>
-                    <?= $live ? ' · ' . e(human_minutes(ticket_minutes($o))) . ' ago' : '' ?></p>
+                    <?= $live && order_start_at($o) <= now() ? ' · ' . e(human_minutes(ticket_minutes($o))) . ' ago' : '' ?></p>
             </div>
             <?= order_badge($o) ?>
         </div>
+        <?php if ($live && order_start_at($o) !== ($o['placed_at'] ?? $o['created_at'])): ?>
+            <p class="notice" style="margin-bottom:12px"><?= icon('clock') ?><span>Placed while the café was closed. Start it when you open: <strong><?= e(when_text(order_start_at($o))) ?></strong>.</span></p>
+        <?php endif; ?>
         <?php if ($code === 'AWAITING_PAYMENT'): ?>
             <p class="notice notice-warn"><?= icon('clock') ?><span>Waiting for PayMongo. The order moves to Order placed once the payment is confirmed.</span></p>
         <?php else: ?>
@@ -33,7 +36,7 @@ function order_popup_body(array $o, int $unread = 0): string
         <?php endif; ?>
         <div class="track-actions">
             <?php if (has_role('STAFF') && ($label = next_step_label($o))): ?>
-                <button type="button" class="btn btn-primary" data-advance="<?= (int) $o['order_id'] ?>" data-number="<?= e($o['order_number']) ?>" data-step="<?= e($label) ?>"<?= $code === 'READY' && $collect > 0 ? ' data-collect="' . e(money($collect)) . '"' : '' ?>><?= e($label) ?><?= icon('arrow-right') ?></button>
+                <button type="button" class="btn btn-primary" data-advance="<?= (int) $o['order_id'] ?>" data-number="<?= e($o['order_number']) ?>" data-step="<?= e($label) ?>"<?= $code === 'READY' && $collect > 0 ? ' data-collect="' . e(money($collect)) . '"' : '' ?><?= $code === 'PREPARING' && $o['order_type'] === 'DELIVERY' ? ' data-runner="1"' : '' ?>><?= e($label) ?><?= icon('arrow-right') ?></button>
             <?php endif; ?>
             <?php if (has_role('STAFF') && in_array($code, ['AWAITING_PAYMENT', 'PLACED', 'PREPARING'], true)): ?>
                 <button type="button" class="btn btn-danger" data-cancel="<?= (int) $o['order_id'] ?>" data-number="<?= e($o['order_number']) ?>" data-paid="<?= $o['payment_status'] === 'PAID' ? 1 : 0 ?>">Cancel order</button>

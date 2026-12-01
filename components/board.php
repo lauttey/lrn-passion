@@ -38,10 +38,10 @@ function ticket_where(array $o): string
     return $d['city'] ?: 'Pampanga';
 }
 
-/** Minutes the order has been in the café's hands. */
+/** Minutes the order has been in the café's hands (from the next opening when it was placed while closed). */
 function ticket_minutes(array $o): int
 {
-    return max(0, (int) floor((time() - strtotime($o['placed_at'] ?? $o['created_at'])) / 60));
+    return max(0, (int) floor((time() - strtotime(order_start_at($o))) / 60));
 }
 
 /**
@@ -59,9 +59,13 @@ function ticket_card(array $o): string
     $search = mb_strtolower($o['order_number'] . ' ' . $name . ' ' . $o['contact_number'] . ' ' . ticket_where($o));
     $unread = (int) ($o['unread'] ?? 0);
 
+    $waiting = !$done && order_start_at($o) > now();   // placed while closed: starts when the café opens
     if ($done) {
         $endedAt = $code === 'CANCELLED' ? ($o['cancelled_at'] ?? $o['updated_at']) : ($o['completed_at'] ?? $o['updated_at']);
         $age = $o['status_label'] . ' ' . rel_time($endedAt);
+    } elseif ($waiting) {
+        $age = 'Starts ' . when_text(order_start_at($o));
+        $late = false;
     } else {
         $age = human_minutes($mins) . ' ago';
     }
@@ -73,12 +77,13 @@ function ticket_card(array $o): string
     if (!$done) {
         $collect = $code === 'READY' ? cash_to_collect($o) : 0;
         $drag = ' draggable="true" data-next="' . ['PLACED' => 'PREPARING', 'PREPARING' => 'READY', 'READY' => 'DONE'][$code] . '"'
-            . ' data-number="' . e($o['order_number']) . '" data-step="' . e(next_step_label($o)) . '"' . ($collect > 0 ? ' data-collect="' . e(money($collect)) . '"' : '');
+            . ' data-number="' . e($o['order_number']) . '" data-step="' . e(next_step_label($o)) . '"' . ($collect > 0 ? ' data-collect="' . e(money($collect)) . '"' : '')
+            . ($code === 'PREPARING' && $o['order_type'] === 'DELIVERY' ? ' data-runner="1"' : '');
     }
     $h = '<article class="tcard tcard-' . strtolower($code) . ($unread ? ' has-unread' : '') . '" tabindex="0" role="button" aria-label="' . e($label) . '"'
         . ' data-open="' . (int) $o['order_id'] . '" data-type="' . e($o['order_type']) . '" data-search="' . e($search) . '"' . $drag . '>';
     $h .= '<div class="tcard-main"><span class="tcard-no">' . e($o['order_number']) . '</span>'
-        . '<span class="tcard-age' . ($late ? ' is-late' : '') . '" title="' . e(($done ? 'Placed ' : 'Placed at ') . fmt_datetime($o['placed_at'])) . '">' . icon($late ? 'alert' : 'clock') . e($age) . '</span></div>';
+        . '<span class="tcard-age' . ($late ? ' is-late' : '') . ($waiting ? ' is-waiting' : '') . '" title="' . e(($done ? 'Placed ' : 'Placed at ') . fmt_datetime($o['placed_at']) . ($waiting ? ', while the café was closed' : '')) . '">' . icon($late ? 'alert' : 'clock') . e($age) . '</span></div>';
     if ($o['customer_id']) {
         $h .= chat_button($o, $unread, 'icon-btn tcard-chat', false, 'STAFF');
     }

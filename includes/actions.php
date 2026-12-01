@@ -502,9 +502,16 @@ function retry_payment(array $me, int $orderId): string
 
 const NEXT_STATUS = ['PLACED' => 'PREPARING', 'PREPARING' => 'READY', 'READY' => 'COMPLETED'];
 
-function advance_order(array $staff, int $orderId): array
+/**
+ * Move an order one step along. When a delivery goes out, $runnerId is the staff member taking it
+ * (the person pressing the button when not given); the customer sees their name.
+ */
+function advance_order(array $staff, int $orderId, ?int $runnerId = null): array
 {
-    return Store::transaction(function (StoreTx $tx) use ($staff, $orderId) {
+    if ($runnerId && !in_array($runnerId, array_map(fn ($s) => (int) $s['user_id'], staff_members()), true)) {
+        fail('Choose a staff member to take the delivery.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($staff, $orderId, $runnerId) {
         $o = $tx->find('orders', ['order_id' => $orderId]);
         if (!$o) {
             fail('That order was not found.');
@@ -517,10 +524,14 @@ function advance_order(array $staff, int $orderId): array
         $now = now();
         $changes = ['status_id' => status_id($next), 'updated_at' => $now];
         $remark = null;
+        $runnerName = null;
         if ($next === 'READY') {
             $remark = ready_label($o['order_type']);
             if ($o['order_type'] === 'DELIVERY') {
-                $tx->update('order_deliveries', ['order_id' => $orderId], ['runner_id' => $staff['user_id'], 'dispatched_at' => $now]);
+                $runner = $runnerId ?: (int) $staff['user_id'];
+                $runnerName = user_name($runner);
+                $tx->update('order_deliveries', ['order_id' => $orderId], ['runner_id' => $runner, 'dispatched_at' => $now]);
+                $remark .= ' with ' . $runnerName;
             }
         }
         if ($next === 'COMPLETED') {
@@ -540,7 +551,8 @@ function advance_order(array $staff, int $orderId): array
         $tx->insert('order_status_history', ['order_id' => $orderId, 'status_id' => status_id($next), 'changed_by' => $staff['user_id'], 'remarks' => $remark, 'changed_at' => $now]);
         if ($o['customer_id']) {
             $titles = ['PREPARING' => ['Preparing your order', "{$o['order_number']} is being prepared."],
-                'READY' => [ready_label($o['order_type']), $o['order_type'] === 'DELIVERY' ? "{$o['order_number']} is on its way." : "{$o['order_number']} is ready at the counter."],
+                'READY' => [ready_label($o['order_type']), $o['order_type'] === 'DELIVERY' ? "{$o['order_number']} is on its way with " . first_word((string) $runnerName) . '.'
+                    : "{$o['order_number']} is ready at the counter."],
                 'COMPLETED' => ['Order complete', "Enjoy! You can rate {$o['order_number']} now."]];
             notify_tx($tx, (int) $o['customer_id'], $orderId, $titles[$next][0], $titles[$next][1]);
         }
@@ -1765,8 +1777,45 @@ const EDITABLE_SETTINGS = [
     'cafe_name' => 100, 'cafe_tagline' => 200, 'cafe_address' => 255, 'cafe_building' => 10, 'cafe_phone' => 30, 'cafe_email' => 150, 'cafe_hours' => 60,
     'cafe_lat' => 20, 'cafe_lng' => 20, 'social_facebook' => 255, 'social_instagram' => 255,
     'delivery_fee_outside' => 10, 'delivery_fee_lrn' => 10, 'delivery_min_outside' => 10,
-    'delivery_outside_enabled' => 1, 'delivery_lrn_enabled' => 1, 'online_payment_enabled' => 1,
+    'delivery_outside_enabled' => 1, 'delivery_lrn_enabled' => 1, 'online_payment_enabled' => 1, 'cafe_open_days' => 20,
 ];
+
+/**
+ * Mark one date on the opening calendar: 'closed' (with an optional note customers see), 'open' (open on a usual
+ * day off), or 'usual' (back to the usual opening days; the special row is archived, not deleted).
+ */
+function save_special_day(array $admin, string $date, string $state, string $note): array
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) {
+        fail('Choose a date.');
+    }
+    if ($date < today()) {
+        fail('Past days stay as they were.');
+    }
+    if (!in_array($state, ['closed', 'open', 'usual'], true)) {
+        fail('Choose open, closed or the usual.');
+    }
+    $note = clean_text($note, 100) ?: null;
+    $label = fmt_date($date, 'D, M j, Y');
+    Store::transaction(function (StoreTx $tx) use ($admin, $date, $state, $note, $label) {
+        $row = $tx->find('cafe_special_days', ['special_date' => $date]);
+        if ($state === 'usual') {
+            if ($row && empty($row['archived_at'])) {
+                $tx->update('cafe_special_days', ['special_date' => $date], ['archived_at' => now(), 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
+                audit_tx($tx, 'UPDATE', 'Settings', 'cafe_special_days', $date, "{$label} back to the usual opening days");
+            }
+            return;
+        }
+        $fields = ['is_open' => $state === 'open' ? 1 : 0, 'note' => $note, 'updated_by' => $admin['user_id'], 'updated_at' => now(), 'archived_at' => null];
+        if ($row) {
+            $tx->update('cafe_special_days', ['special_date' => $date], $fields);
+        } else {
+            $tx->insert('cafe_special_days', $fields + ['special_date' => $date]);
+        }
+        audit_tx($tx, 'UPDATE', 'Settings', 'cafe_special_days', $date, ($state === 'open' ? "Open on {$label}" : "Closed on {$label}") . ($note ? " ({$note})" : ''));
+    });
+    return cafe_special_days();
+}
 
 function save_settings(array $admin, array $in): void
 {
@@ -1790,11 +1839,21 @@ function save_settings(array $admin, array $in): void
         }
         $vals[$k] = $v;
     }
-    if (isset($in['open_time'], $in['close_time'], $in['open_days'])) {
+    if (isset($in['open_time'], $in['close_time'])) {
+        if (!preg_match('/^\d{2}:\d{2}$/', (string) $in['open_time']) || !preg_match('/^\d{2}:\d{2}$/', (string) $in['close_time'])) {
+            fail('Enter the opening and closing time.');
+        }
         if ($in['close_time'] <= $in['open_time']) {
             fail('Closing time must be after opening time.');
         }
-        $vals['cafe_hours'] = clean_text($in['open_days'], 30) . '|' . $in['open_time'] . '|' . $in['close_time'];
+        // the usual opening days (ISO weekdays), sent as open_weekdays[]
+        $days = array_values(array_unique(array_filter(array_map('intval', (array) ($in['open_weekdays'] ?? [])), fn ($d) => $d >= 1 && $d <= 7)));
+        sort($days);
+        if (!$days) {
+            fail('Choose at least one day the café opens. To close for a few days, mark them on the calendar instead.');
+        }
+        $vals['cafe_open_days'] = implode(',', $days);
+        $vals['cafe_hours'] = weekdays_text($days) . '|' . $in['open_time'] . '|' . $in['close_time'];
     }
     Store::transaction(function (StoreTx $tx) use ($admin, $vals) {
         $old = [];

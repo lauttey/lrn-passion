@@ -36,6 +36,8 @@
   }
 
   document.addEventListener("click", async (e) => {
+    const again = e.target.closest("[data-reorder]");
+    if (again) { e.preventDefault(); e.stopPropagation(); location.href = again.dataset.reorder; return; }
     const r = e.target.closest("[data-rate]");
     if (r) { e.preventDefault(); e.stopPropagation(); rate(Number(r.dataset.rate), r.dataset.number); return; }
     const c = e.target.closest("[data-cancel]");

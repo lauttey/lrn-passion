@@ -119,9 +119,39 @@
    * Moves an order one step along. src is the button in the pop-up ([data-advance]) or, when the
    * ticket was dragged, the ticket itself (data-open, data-number, data-step, data-collect).
    */
+  /** "Who's taking it?" when a delivery goes out. Resolves to a staff id, or null when cancelled. */
+  function pickRunner(number) {
+    return new Promise((resolve) => {
+      const list = P.runners || [];
+      const first = (list.find((r) => r.rank === 0) || list.find((r) => r.id === P.me) || list[0] || {}).id;
+      const dlg = App.dialog({
+        title: "Who's taking " + number + "?",
+        body: "<p class='muted'>The customer sees who is bringing their order.</p><div class='runner-picks' role='radiogroup' aria-label='Runner'>" +
+          list.map((r) => "<label class='choice runner-pick'><input type='radio' name='runner' value='" + r.id + "'" + (r.id === first ? " checked" : "") + ">" +
+            "<span class='choice-body'><span class='choice-title'>" + App.esc(r.name) + (r.id === P.me ? " (you)" : "") + "</span>" +
+            (r.note ? "<span class='choice-sub'>" + App.esc(r.note) + "</span>" : "") + "</span></label>").join("") + "</div>",
+        autofocus: false,
+        actions: ["<button type='button' class='btn' data-x>Go back</button>", "<button type='submit' class='btn btn-primary'>" + App.icon("truck") + "Send out</button>"],
+      });
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; dlg.close(); resolve(v); } };
+      dlg.foot.querySelector("[data-x]").onclick = () => finish(null);
+      dlg.dialog.querySelector("[data-close]").onclick = () => finish(null);
+      dlg.dialog.addEventListener("close", () => finish(null));
+      dlg.form.onsubmit = (e) => { e.preventDefault(); const r = dlg.form.querySelector("[name=runner]:checked"); finish(r ? Number(r.value) : null); };
+      const checked = dlg.form.querySelector("[name=runner]:checked");
+      if (checked) checked.focus();
+    });
+  }
+
   async function advance(src, dropCol) {
     const id = Number(src.dataset.advance || src.dataset.open);
     const step = src.dataset.step;
+    let runner = null;
+    if (src.dataset.runner === "1") {
+      runner = await pickRunner(src.dataset.number);
+      if (!runner) return;
+    }
     if (src.dataset.collect) {
       const ok = await App.confirm({ title: "Collect " + src.dataset.collect + " first", text: src.dataset.number + " is paid in cash. Take the " + src.dataset.collect + " before you mark it " + step.toLowerCase() + ".", confirm: "Cash collected · " + step });
       if (!ok) return;
@@ -129,8 +159,9 @@
     busy = true;
     const run = async () => {
       try {
-        await App.api("api/queue.php", { action: "advance", order_id: id });
-        App.toast(src.dataset.number + ": " + step.toLowerCase() + ".");
+        await App.api("api/queue.php", { action: "advance", order_id: id, runner_id: runner });
+        const who = runner ? (P.runners.find((r) => r.id === runner) || {}).name : null;
+        App.toast(src.dataset.number + ": " + step.toLowerCase() + (who ? " with " + who.split(" ")[0] : "") + ".");
       } catch (e) { App.fail(e); }
       await refreshBoard(true);
       if (Pop.id() === id) Pop.refresh();

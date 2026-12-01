@@ -28,7 +28,9 @@ if ($id) {
     $page_data = ['order' => ['id' => (int) $order['order_id'], 'number' => $order['order_number'], 'status' => $code]];
     $headline = [
         'AWAITING_PAYMENT' => ['Waiting for your payment', $order['payment_status'] === 'FAILED' ? 'The last payment didn\'t go through. Try again, or cancel the order.' : 'Finish paying with PayMongo and the order is placed right away.'],
-        'PLACED' => ['Order placed', 'The scholars will start on it in a few minutes. You can still cancel it.'],
+        'PLACED' => ['Order placed', order_start_at($order) > now()
+            ? 'Passion is closed now. The scholars will start on it when they open, ' . when_text(order_start_at($order)) . '. You can still cancel it.'
+            : 'The scholars will start on it in a few minutes. You can still cancel it.'],
         'PREPARING' => ['Being prepared', $order['frozen_pieces'] ? 'Part of it is baked from frozen, so it takes a little longer.' : 'The scholars are preparing your order now.'],
         'READY' => [ready_label($order['order_type']), $order['order_type'] === 'DELIVERY' ? 'A runner is on the way' . (!empty($order['delivery']['runner_id']) ? ': ' . user_name((int) $order['delivery']['runner_id']) : '') . '.' : 'It\'s waiting at the counter.'],
         'COMPLETED' => ['Complete', 'Enjoy! How was it? Rating is optional and helps the scholars.'],
@@ -54,7 +56,7 @@ if ($id) {
                     <?php if (in_array($code, ['AWAITING_PAYMENT', 'PLACED'], true)): ?><button class="btn btn-danger" data-cancel="<?= (int) $order['order_id'] ?>" data-number="<?= e($order['order_number']) ?>">Cancel order</button><?php endif; ?>
                     <?php if ($code !== 'AWAITING_PAYMENT'): ?><?= chat_button($order, unread_map((int) $me['user_id'], 'CUSTOMER')[(int) $order['order_id']] ?? 0, 'btn btn-chat') ?><?php endif; ?>
                     <?= receipt_buttons($order) ?>
-                    <a class="btn btn-ghost" href="<?= e(page_url('customer.order')) ?>">Order again</a>
+                    <a class="btn btn-ghost" href="<?= e(page_url('customer.order') . '?reorder=' . (int) $order['order_id']) ?>"><?= icon('refresh') ?>Order again</a>
                 </div>
             </section>
             <?php $detail_for = 'customer';
@@ -83,10 +85,17 @@ function order_card(array $o, array $images, bool $live): string
     if ($live && $o['status_code'] !== 'AWAITING_PAYMENT') {
         $h .= journey_html($o['journey'], 'mini');
     }
+    if ($o['status_code'] === 'READY' && $o['order_type'] === 'DELIVERY' && $o['runner_name']) {
+        $h .= '<p class="ocard-runner">' . icon('truck') . 'On its way with ' . e(first_word($o['runner_name'])) . '</p>';
+    }
     $h .= '<div class="ocard-thumbs">' . $thumbs . '</div><p class="ocard-items">' . e(items_summary($o['items'], 3)) . '</p>';
     $h .= '<div class="ocard-foot"><span class="ocard-total">' . money($o['total_amount']) . '</span>';
     if ($o['status_code'] !== 'AWAITING_PAYMENT') {
         $h .= chat_button($o, (int) $o['unread'], 'ocard-chat', false);
+    }
+    if (!$live && $o['status_code'] !== 'AWAITING_PAYMENT') {
+        // same items back in the cart (the card itself is a link, so this is a button the page script follows)
+        $h .= '<button type="button" class="btn btn-sm btn-ghost reorder-btn" data-reorder="' . e(page_url('customer.order') . '?reorder=' . (int) $o['order_id']) . '" title="Put the same items in your cart">' . icon('refresh') . 'Order again</button>';
     }
     if ($o['status_code'] === 'COMPLETED') {
         $h .= '<button type="button" class="btn btn-sm btn-primary rate-btn" data-rate="' . (int) $o['order_id'] . '" data-number="' . e($o['order_number']) . '">' . icon('star') . 'Rate</button>';
@@ -103,6 +112,7 @@ function order_card(array $o, array $images, bool $live): string
         <?= empty_state('No orders yet', 'Your orders show up here with their progress, and you can chat with the café about each one.', '<a class="btn btn-primary" href="' . e(page_url('customer.order')) . '">Start an order</a>', 'receipt') ?>
     <?php endif; ?>
     <?php if ($mine['ongoing']): ?>
+    <div class="orders-alerts" data-alerts-prompt data-alerts-big hidden></div>
     <section class="sec">
         <div class="sec-head"><h2>On the way</h2></div>
         <div class="ocards">

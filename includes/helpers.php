@@ -199,6 +199,12 @@ function sort_by(array $rows, string $key, bool $desc = false): array
     return $rows;
 }
 
+/** "Angelo Bautista" -> "Angelo" */
+function first_word(string $name): string
+{
+    return explode(' ', trim($name))[0] ?? $name;
+}
+
 function rows(string $table): array
 {
     return Store::all($table);

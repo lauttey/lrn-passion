@@ -695,6 +695,18 @@ add(Table("system_settings", "system",
     ]))
 
 
+add(Table("cafe_special_days", "system",
+    "Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) "
+    "or open on a usual day off. Archiving a row puts the date back to the usual.",
+    [
+        Col("special_date", "DATE", pk=True, desc="The date"),
+        Col("is_open", "BIT", default="0", desc="0 = closed that day, 1 = open on a usual day off (normal hours)"),
+        Col("note", "NVARCHAR(100)", null=True, desc="Shown to customers, e.g. Christmas Day, Company outing"),
+        Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who set it"),
+        Col("updated_at", "DATETIME2(0)", default="SYSDATETIME()", desc="Last change"),
+        ARCHIVED("When the date went back to the usual opening days (NULL = in effect)"),
+    ]))
+
 # ───────────────────────────── derived helpers ─────────────────────────────
 def relationships():
     """List of dicts: child, child_col, parent, parent_col, child_card, parent_card."""

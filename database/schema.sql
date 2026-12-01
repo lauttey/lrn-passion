@@ -1,7 +1,7 @@
 ﻿/* ==========================================================================
    La Rose Noire Passion — database schema
    Target : Microsoft SQL Server 2019 or later (tested syntax for SSMS v22)
-   Tables : 41   Relationships: 58
+   Tables : 42   Relationships: 59
    Run    : in SSMS, connected to the server that holds LRNPH_OJT, press F5. Then run seed.sql.
    Safe   : it only creates, and on a re-run drops, the lrnpassion_ tables and views; nothing else
             in LRNPH_OJT is touched. A re-run wipes the lrnpassion_ data, so run it once.
@@ -16,6 +16,7 @@ GO
 DROP VIEW IF EXISTS dbo.lrnpassion_vw_staff_grades;
 DROP VIEW IF EXISTS dbo.lrnpassion_vw_daily_sales;
 DROP VIEW IF EXISTS dbo.lrnpassion_vw_product_availability;
+DROP TABLE IF EXISTS dbo.lrnpassion_cafe_special_days;
 DROP TABLE IF EXISTS dbo.lrnpassion_system_settings;
 DROP TABLE IF EXISTS dbo.lrnpassion_audit_logs;
 DROP TABLE IF EXISTS dbo.lrnpassion_notifications;
@@ -871,6 +872,21 @@ CREATE TABLE dbo.lrnpassion_system_settings (
     CONSTRAINT FK_lrnpassion_system_settings_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_system_settings_updated_by ON dbo.lrnpassion_system_settings (updated_by);
+GO
+
+/* ---- lrnpassion_cafe_special_days — System & audit ----
+   Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) or open on a usual day off. Archiving a row puts the date back to the usual. */
+CREATE TABLE dbo.lrnpassion_cafe_special_days (
+    special_date DATE NOT NULL,
+    is_open BIT NOT NULL CONSTRAINT DF_lrnpassion_cafe_special_days_is_open DEFAULT (0),
+    note NVARCHAR(100) NULL,
+    updated_by INT NULL,
+    updated_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_cafe_special_days_updated_at DEFAULT (SYSDATETIME()),
+    archived_at DATETIME2(0) NULL,
+    CONSTRAINT PK_lrnpassion_cafe_special_days PRIMARY KEY (special_date),
+    CONSTRAINT FK_lrnpassion_cafe_special_days_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
+);
+CREATE INDEX IX_lrnpassion_cafe_special_days_updated_by ON dbo.lrnpassion_cafe_special_days (updated_by);
 GO
 
 /* ==========================================================================

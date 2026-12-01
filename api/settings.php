@@ -1,5 +1,5 @@
 <?php
-/** Admin settings: café details, hours, delivery and payment options. */
+/** Admin settings: café details, hours (and dates on the opening calendar), delivery and payment options. */
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
@@ -10,6 +10,9 @@ api_run(function (array $in) {
         }
         Store::reset();
         return [];
+    }
+    if (($in['action'] ?? '') === 'special_day') {
+        return ['special' => save_special_day($me, (string) ($in['date'] ?? ''), (string) ($in['state'] ?? ''), (string) ($in['note'] ?? ''))];
     }
     if (($in['action'] ?? '') !== 'save') {
         fail('Unknown action.');

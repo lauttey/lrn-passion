@@ -21,7 +21,9 @@ $mapOn = (int) setting('delivery_outside_enabled', 1);
     <div class="wiz-body">
         <?php if (!$pos): ?>
         <section class="wiz-pane" data-pane="cart" hidden>
+            <p class="notice cart-closed" data-cart-closed hidden></p>
             <div class="cart-lines" data-cart-lines></div>
+            <div class="cart-fees" data-cart-fees hidden></div>
             <div class="field cart-note" data-cart-note-wrap>
                 <label for="w-notes">Note for the café <span class="faint">(optional)</span></label>
                 <textarea class="textarea" id="w-notes" rows="2" maxlength="500" placeholder="Allergies, cutlery, when you'll arrive…" data-w="customer_notes"></textarea>

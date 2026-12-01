@@ -30,20 +30,36 @@ $flashes = take_flashes();
             </div>
             <div class="topbar-actions">
                 <?= $page_actions ?? '' ?>
-                <details class="dropdown notif">
+                <?php
+                // customers hear about their orders as they move along (scripts/app.js polls api/account.php)
+                $lastNote = 0;
+                foreach (rows('notifications') as $n) {
+                    if ((int) $n['user_id'] === (int) $me['user_id']) {
+                        $lastNote = max($lastNote, (int) $n['notification_id']);
+                    }
+                }
+                ?>
+                <details class="dropdown notif" data-notif-last="<?= $lastNote ?>"<?= in_array('CUSTOMER', $codes, true) ? ' data-notif-watch' : '' ?>>
                     <summary class="icon-btn" aria-label="Notifications"><?= icon('bell') ?><?php if ($unreadNotes): ?><span class="count-dot"><?= $unreadNotes > 9 ? '9+' : $unreadNotes ?></span><?php endif; ?></summary>
                     <div class="dropdown-panel notif-panel">
                         <div class="spread notif-head"><strong>Notifications</strong><?php if ($unreadNotes): ?><button class="link-btn small" data-read-all>Mark all read</button><?php endif; ?></div>
+                        <?php if (in_array('CUSTOMER', $codes, true)): ?>
+                        <div class="notif-prefs" data-alert-prefs>
+                            <label class="check"><input type="checkbox" data-alert-sound><span>Play a sound when an order changes</span></label>
+                            <div data-alerts-prompt></div>
+                        </div>
+                        <?php endif; ?>
+                        <div data-notif-list>
                         <?php if (!$notes): ?>
                             <p class="muted small notif-empty">Updates about your orders show up here.</p>
                         <?php endif; ?>
                         <?php foreach ($notes as $n):
-                            $href = $n['order_id'] ? (in_array('CUSTOMER', $codes, true) && (int) (row_by('orders', 'order_id', $n['order_id'])['customer_id'] ?? 0) === (int) $me['user_id']
-                                ? url('pages/customer/orders.php?id=' . $n['order_id']) : (in_array('STAFF', $codes, true) ? url('pages/staff/orders.php?id=' . $n['order_id']) : '#')) : '#'; ?>
+                            $href = notification_link($n, $me); ?>
                             <a class="notif-item<?= (int) $n['is_read'] ? '' : ' is-unread' ?>" href="<?= e($href) ?>">
                                 <strong><?= e($n['title']) ?></strong><span><?= e($n['message']) ?></span><small><?= e(rel_time($n['created_at'])) ?></small>
                             </a>
                         <?php endforeach; ?>
+                        </div>
                     </div>
                 </details>
             </div>

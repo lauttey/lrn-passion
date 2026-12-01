@@ -2,7 +2,7 @@
 
 Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Trainers (admins) grade shifts, build the home page, manage the menu and users, and read the analytics.
 
-This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 41 tables.
+This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 42 tables.
 
 ## Install with XAMPP
 
@@ -43,10 +43,15 @@ Signing in or tapping **Order online** goes to the Order page for customers, Ana
 - **Cash**: the order is placed right away; for pickup and delivery the payment is collected when the order is handed over (the order pop-up on the board reminds the scholar how much to collect).
 - **PayMongo**: the order waits as *Waiting for payment* and becomes *Order placed* only when PayMongo confirms the payment.
 - **Delivery inside La Rose Noire**: the customer picks a building on the compound map, then a room pin, and types the department. The building and room drop-downs and the map always match. Free by default.
-- **Delivery in Pampanga**: a Google map pin, checked to be inside Pampanga. ₱49 by default, with a minimum order. Fees and switches are in **Settings**.
+- **Delivery in Pampanga**: a Google map pin, checked to be inside Pampanga. ₱49 by default, with a minimum order. Fees and switches are in **Settings**. The cart shows every delivery fee before checkout, and how much more is needed to reach the Pampanga minimum.
+- **Runner**: when staff send a delivery out (button or drag), they pick who takes it; people on the Runner station today come first, then those on duty. The customer sees "Out for delivery · with Bea" on the order, its card and the notification. Only staff mark an order delivered.
+- **Order again**: on a past order (the card or the order page) puts the same items, sizes and add-ons back in the cart, as they are on today's menu; anything unavailable today is skipped and named.
+- **Order alerts**: while a customer has Passion open, their page checks for news every 15 seconds (a minute in the background). A change of status or a new chat message plays a short chime (switch it off in the bell menu), shows a toast and updates the bell; with **Turn on order alerts** allowed, a system notification also appears when the tab is in the background. System notifications need `https` or `localhost`.
+- **Opening hours and closed days**: Settings → Opening hours has the usual opening days, one opening and closing time, and a calendar: click a date to close the café that day (with a note customers see, like *Christmas Day*) or to open on a usual day off. While the café is closed, customers see when it opens next and can still order ahead; those orders wait on the board as *Starts tomorrow at 7:00 AM* and their age counts from the opening.
 - **Orders board**: four columns (Order placed, Preparing, Ready / out for delivery, Done today), each scrolling on its own. A ticket shows only the order number, how long ago it came in and a chat button with the unread count; clicking the ticket opens the whole order in a pop-up with the next step, cancel, receipt, chat and the items.
 - **Order history**: every finished order (complete, rated or cancelled) from online and the POS, newest first and grouped by day, one card each with the time, type, who rang it up, items, payment and total. Filter by dates, online or POS, order type, outcome, or search by number, name or phone; the totals for the filter show at the top. A card opens the same order pop-up.
 - **Chat**: each order has a text chat between the customer and any number of staff, saved with the order. Customers open it from the chat button on an order in **My orders** (on the card or on the order itself), which pops the chat up with an unread count on the button. Staff open the same pop-up chat from the chat button on a ticket on the board, or from the order pop-up on the board or in Order history.
+- **Items baked from frozen** show *Baked to order · about 25 min* (the product's bake minutes) on the menu card.
 - **Receipts**: every order has a PDF receipt (*Receipt* to view it, the download button to save it). Customers get them from **My orders** and the order-placed screen; staff from the order pop-up (board and Order history) and the POS after ringing up, as a *staff copy* that also shows who printed it. Paid orders say *Receipt*, unpaid ones *Order summary*, cancelled ones *Cancelled order*; all are marked as not an official receipt. The PDF is drawn by `includes/receipt.php` with the small writer in `includes/pdf.php`, using the fonts in `assets/pdf/` (made by `tools/pdf_assets.py`, which also adds the peso sign DM Sans lacks).
 
 ## Inventory
@@ -152,7 +157,8 @@ lrn-passion/
 ├── uploads/               photos and videos uploaded by admins (only the demo ones are in Git)
 ├── connection/            config.php, db.php (SQL Server), mock_store.php (demo data), schema_map.php
 ├── data/                  mock-db.json; runtime/ holds the working copy
-├── database/              schema.sql, seed.sql, reset-small.sql, move-uploads-folder.sql, add-automatic-schedule.sql
+├── database/              schema.sql, seed.sql, reset-small.sql, and one-time updates: move-uploads-folder.sql,
+│                          add-automatic-schedule.sql, add-opening-calendar.sql
 ├── docs/                  ERD and data dictionary
 └── tools/                 model.py → build.sh regenerates the SQL, ERD, dictionary and demo data
 ```

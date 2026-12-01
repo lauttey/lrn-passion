@@ -1,6 +1,6 @@
 # LRN Passion — data dictionary
 
-41 tables in 8 modules, 58 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
+42 tables in 8 modules, 59 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
 
 Table names in SQL Server are `lrnpassion_<name>` (system name, then the data), for example `lrnpassion_products`. The app code uses the short names after the prefix.
 
@@ -15,7 +15,7 @@ Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0
 - **Orders, payments & chat** — [`lrnpassion_order_statuses`](#lrnpassion_order_statuses), [`lrnpassion_orders`](#lrnpassion_orders), [`lrnpassion_order_items`](#lrnpassion_order_items), [`lrnpassion_order_item_addons`](#lrnpassion_order_item_addons), [`lrnpassion_order_status_history`](#lrnpassion_order_status_history), [`lrnpassion_payments`](#lrnpassion_payments), [`lrnpassion_paymongo_webhook_events`](#lrnpassion_paymongo_webhook_events), [`lrnpassion_order_ratings`](#lrnpassion_order_ratings), [`lrnpassion_order_messages`](#lrnpassion_order_messages), [`lrnpassion_order_message_reads`](#lrnpassion_order_message_reads)
 - **Delivery & compound map** — [`lrnpassion_lrn_buildings`](#lrnpassion_lrn_buildings), [`lrnpassion_lrn_rooms`](#lrnpassion_lrn_rooms), [`lrnpassion_order_deliveries`](#lrnpassion_order_deliveries)
 - **Home page builder** — [`lrnpassion_site_sections`](#lrnpassion_site_sections), [`lrnpassion_carousel_slides`](#lrnpassion_carousel_slides), [`lrnpassion_carousel_slide_buttons`](#lrnpassion_carousel_slide_buttons), [`lrnpassion_featured_items`](#lrnpassion_featured_items), [`lrnpassion_site_events`](#lrnpassion_site_events), [`lrnpassion_gallery_photos`](#lrnpassion_gallery_photos)
-- **System & audit** — [`lrnpassion_notifications`](#lrnpassion_notifications), [`lrnpassion_audit_logs`](#lrnpassion_audit_logs), [`lrnpassion_system_settings`](#lrnpassion_system_settings)
+- **System & audit** — [`lrnpassion_notifications`](#lrnpassion_notifications), [`lrnpassion_audit_logs`](#lrnpassion_audit_logs), [`lrnpassion_system_settings`](#lrnpassion_system_settings), [`lrnpassion_cafe_special_days`](#lrnpassion_cafe_special_days)
 
 ## Users & access
 
@@ -756,6 +756,20 @@ Demo rows: 18
 | `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who last changed it |
 | `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | Last change |
 
+### lrnpassion_cafe_special_days
+
+Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) or open on a usual day off. Archiving a row puts the date back to the usual.  
+Demo rows: 0
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `special_date` | DATE | no | PK |  | The date |
+| `is_open` | BIT | no |  | DEFAULT 0 | 0 = closed that day, 1 = open on a usual day off (normal hours) |
+| `note` | NVARCHAR(100) | yes |  |  | Shown to customers, e.g. Christmas Day, Company outing |
+| `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who set it |
+| `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | Last change |
+| `archived_at` | DATETIME2(0) | yes |  |  | When the date went back to the usual opening days (NULL = in effect) |
+
 ## Relationships
 
 | Parent | Child (FK column) | Each parent has | Each child has |
@@ -818,3 +832,4 @@ Demo rows: 18
 | lrnpassion_orders | lrnpassion_notifications.`order_id` | zero or many notifications | zero or one orders |
 | lrnpassion_users | lrnpassion_audit_logs.`user_id` | zero or many audit_logs | zero or one users |
 | lrnpassion_users | lrnpassion_system_settings.`updated_by` | zero or many system_settings | zero or one users |
+| lrnpassion_users | lrnpassion_cafe_special_days.`updated_by` | zero or many cafe_special_days | zero or one users |

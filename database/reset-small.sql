@@ -13,6 +13,7 @@ GO
 SET NOCOUNT ON;
 GO
 BEGIN TRANSACTION;
+DELETE FROM dbo.lrnpassion_cafe_special_days;
 DELETE FROM dbo.lrnpassion_system_settings;
 DELETE FROM dbo.lrnpassion_audit_logs;
 DELETE FROM dbo.lrnpassion_notifications;
