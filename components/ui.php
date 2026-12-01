@@ -241,12 +241,30 @@ function product_card(array $p, string $mode = 'order', array $opts = []): strin
 }
 
 /** The order progress tracker. $size = 'full' with times and labels, or 'mini' for cards. */
+/**
+ * An order's progress as icon tiles (the same look everywhere: order page, My orders cards, the staff pop-up,
+ * and the order-placed screen in scripts/wizard.js): done steps light green, the current one solid green and
+ * marked "Now", the rest grey, Rated dashed (optional). 'mini' shows only the current step's name.
+ */
 function journey_html(array $steps, string $size = 'full'): string
 {
     $h = '<ol class="journey journey-' . $size . '">';
-    foreach ($steps as $i => $s) {
-        $h .= '<li class="jstep is-' . $s['state'] . '"><span class="jdot">' . ($s['state'] === 'done' ? icon('check') : ($s['key'] === 'RATED' ? icon('star') : $i + 1)) . '</span>'
-            . '<span class="jlabel">' . e($s['label']) . ($size === 'full' && $s['time'] ? '<small>' . e(fmt_time($s['time'])) . (!empty($s['who']) && $s['state'] !== 'todo' ? ' · with ' . e(first_word($s['who'])) : '') . '</small>' : ($size === 'full' && $s['state'] === 'optional' ? '<small>Optional</small>' : '')) . '</span></li>';
+    foreach ($steps as $s) {
+        $sub = '';
+        if ($size === 'full') {
+            if ($s['state'] === 'current') {
+                $sub = 'Now' . ($s['time'] ? ' · ' . fmt_time($s['time']) : '');
+            } elseif ($s['time']) {
+                $sub = fmt_time($s['time']);
+            } elseif ($s['state'] === 'optional') {
+                $sub = 'Optional';
+            }
+            if (!empty($s['who']) && in_array($s['state'], ['done', 'current'], true)) {
+                $sub .= ' · with ' . first_word($s['who']);
+            }
+        }
+        $h .= '<li class="jstep is-' . $s['state'] . '"><span class="jdot">' . icon($s['icon'] ?? 'check') . '</span>'
+            . '<span class="jlabel">' . e($s['label']) . ($sub !== '' ? '<small>' . e($sub) . '</small>' : '') . '</span></li>';
     }
     return $h . '</ol>';
 }

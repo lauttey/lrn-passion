@@ -291,13 +291,23 @@
    * The customer's order status card on the order-placed screen: icon steps (not numbered, so it doesn't look
    * like the checkout steps), "Now" on the current one, what happens next, and where the order goes.
    */
+  /**
+   * A new order's progress, in the same markup and look as journey_html() in components/ui.php:
+   * icon tiles, the first step current ("Now"), the rest still to come. withRated adds the optional Rated step.
+   */
+  function journeyHtml(type, withRated) {
+    const ready = type === "DELIVERY" ? ["truck", "Out for delivery"] : (type === "PICKUP" ? ["bag", "Ready for pickup"] : ["table", "Ready to serve"]);
+    const steps = [["receipt", "Order placed"], ["flame", "Preparing"], ready, ["check", "Complete"]].concat(withRated ? [["star", "Rated"]] : []);
+    return "<ol class='journey journey-full'>" + steps.map(([ic, label], i) => {
+      const state = i === 0 ? "current" : (ic === "star" ? "optional" : "todo");
+      const sub = i === 0 ? "Now" : (ic === "star" ? "Optional" : "");
+      return "<li class='jstep is-" + state + "'><span class='jdot'>" + App.icon(ic) + "</span><span class='jlabel'>" + label + (sub ? "<small>" + sub + "</small>" : "") + "</span></li>";
+    }).join("") + "</ol>";
+  }
+
   function statusCard() {
     const type = st.type;
-    const ready = type === "DELIVERY" ? ["truck", "Out for delivery"] : (type === "PICKUP" ? ["bag", "Ready for pickup"] : ["table", "Ready to serve"]);
-    const steps = [["receipt", "Order placed"], ["flame", "Preparing"], ready, ["check", "Complete"]];
-    const track = "<ol class='ostatus-track'>" + steps.map(([ic, label], i) =>
-      "<li class='" + (i === 0 ? "is-now" : "is-next") + "'><span class='ostatus-dot'>" + App.icon(ic) + "</span><span class='ostatus-label'>" + label +
-      (i === 0 ? "<small>Now</small>" : "") + "</span></li>").join("") + "</ol>";
+    const track = journeyHtml(type, false);
     const closed = W.closed && W.closed.when;
     const next = closed
       ? "Passion is closed now. The scholars start preparing it when they open, " + App.esc(W.closed.when) + "."
@@ -316,9 +326,7 @@
 
   function showDone(toPaymongo) {
     const box = $("[data-pane=done]");
-    const steps = ["Order placed", "Preparing", st.type === "DELIVERY" ? "Out for delivery" : (st.type === "PICKUP" ? "Ready for pickup" : "Ready to serve"), "Complete", "Rated"];
-    const journey = "<ol class='journey journey-full'>" + steps.map((s, i) =>
-      "<li class='jstep " + (toPaymongo ? (i === 0 ? "is-current" : "is-todo") : (i === 0 ? "is-current" : (i === 4 ? "is-optional" : "is-todo"))) + "'><span class='jdot'>" + (i === 4 ? App.icon("star") : i + 1) + "</span><span class='jlabel'>" + s + (i === 4 ? "<small>Optional</small>" : "") + "</span></li>").join("") + "</ol>";
+    const journey = journeyHtml(st.type, !pos);
     if (pos) {
       box.innerHTML = "<div class='done-mark'>" + App.icon("check") + "</div><h2>" + App.esc(placed.order_number) + " rung up</h2>" +
         (placed.change !== null && placed.change !== undefined ? "<p class='muted'>Give " + App.money(placed.change) + " change.</p>" : "<p class='muted'>" + (body_method() === "PAY_LATER" ? "Collect the payment on pickup or delivery." : "PayMongo confirmed the QR Ph payment.") + "</p>") +

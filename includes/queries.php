@@ -350,11 +350,11 @@ function order_journey(array $order, ?array $history = null): array
         $when[status_code((int) $h['status_id'])] = $h['changed_at'];
     }
     $steps = [
-        ['key' => 'PLACED', 'label' => 'Order placed'],
-        ['key' => 'PREPARING', 'label' => 'Preparing'],
-        ['key' => 'READY', 'label' => ready_label($order['order_type']), 'who' => $order['runner_name'] ?? null],
-        ['key' => 'COMPLETED', 'label' => 'Complete'],
-        ['key' => 'RATED', 'label' => 'Rated'],
+        ['key' => 'PLACED', 'label' => 'Order placed', 'icon' => 'receipt'],
+        ['key' => 'PREPARING', 'label' => 'Preparing', 'icon' => 'flame'],
+        ['key' => 'READY', 'label' => ready_label($order['order_type']), 'icon' => type_icon($order['order_type']), 'who' => $order['runner_name'] ?? null],
+        ['key' => 'COMPLETED', 'label' => 'Complete', 'icon' => 'check'],
+        ['key' => 'RATED', 'label' => 'Rated', 'icon' => 'star'],
     ];
     $order_idx = ['AWAITING_PAYMENT' => -1, 'PLACED' => 0, 'PREPARING' => 1, 'READY' => 2, 'COMPLETED' => 3, 'RATED' => 4];
     $cur = $order_idx[$code] ?? -1;
