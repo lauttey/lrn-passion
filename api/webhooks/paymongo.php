@@ -32,6 +32,9 @@ $expected = hash_hmac('sha256', ($parts['t'] ?? '') . '.' . $raw, $PAYMONGO_CONF
 $given = $live ? ($parts['li'] ?? '') : ($parts['te'] ?? '');
 
 if (!$given || !hash_equals($expected, $given)) {
+    // keep a trace of refused calls (someone guessing the webhook, or a wrong secret in config_staging.php)
+    Store::transaction(fn (StoreTx $tx) => audit_tx($tx, 'PAYMENT', 'Payments', 'paymongo_webhook_events', null,
+        'Refused a PayMongo webhook call with an invalid signature', null, ['ip' => $_SERVER['REMOTE_ADDR'] ?? ''], null));
     http_response_code(401);
     echo 'invalid signature';
     exit;

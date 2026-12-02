@@ -50,6 +50,25 @@ function media_field(string $name, ?string $path, string $kind = 'image', string
         . '<div class="media-grid" data-media-grid hidden></div></div>';
 }
 
+/** One row of the How to order steps editor (also cloned by scripts/pages/home-builder.js for new steps). */
+function step_row(array $st = []): string
+{
+    $opts = '';
+    foreach (step_icons() as $k => $label) {
+        $opts .= '<option value="' . e($k) . '"' . (($st['icon'] ?? 'check') === $k ? ' selected' : '') . '>' . e($label) . '</option>';
+    }
+    return '<li class="step-edit" data-step>'
+        . '<span class="step-edit-icon" data-step-preview>' . icon($st['icon'] ?? 'check') . '</span>'
+        . '<div class="step-edit-fields">'
+        . '<div class="row-wrap"><span class="step-edit-num" data-step-num></span>'
+        . '<input class="input grow" data-step-title maxlength="60" value="' . e($st['title'] ?? '') . '" placeholder="e.g. Pick from the menu" aria-label="Step title"></div>'
+        . '<textarea class="textarea" data-step-text rows="2" maxlength="200" placeholder="One or two short sentences" aria-label="What happens in this step">' . e($st['text'] ?? '') . '</textarea>'
+        . '<label class="step-edit-iconpick"><span class="small muted">Icon</span><select class="select" data-step-icon>' . $opts . '</select></label></div>'
+        . '<div class="step-edit-tools"><button type="button" class="icon-btn" data-step-move="-1" title="Move up">' . icon('chevron-up') . '</button>'
+        . '<button type="button" class="icon-btn" data-step-move="1" title="Move down">' . icon('chevron-down') . '</button>'
+        . '<button type="button" class="icon-btn is-delete" data-step-remove title="Remove this step" aria-label="Remove this step">' . icon('trash') . '</button></div></li>';
+}
+
 $labels = ['IMAGE' => 'Photo', 'VIDEO' => 'Video', 'PRODUCT' => 'Product'];
 
 $active = 'admin.home';
@@ -74,6 +93,7 @@ $page_data = [
         'starts_at' => $ev['starts_at'], 'ends_at' => $ev['ends_at'], 'venue' => $ev['venue'], 'button_label' => $ev['button_label'], 'button_link' => $ev['button_link'],
         'is_visible' => (int) $ev['is_visible']], $events),
     'base' => url(''),
+    'stepIcons' => array_map(fn ($k) => icon($k), array_combine(array_keys(step_icons()), array_keys(step_icons()))),
 ];
 $page_class = 'page-builder';
 require ROOT_PATH . '/components/app-start.php';
@@ -98,6 +118,7 @@ require ROOT_PATH . '/components/app-start.php';
                         <button type="button" class="icon-btn" data-sec-move="1" title="Move down"<?= $i === count($live) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
                         <button type="button" class="icon-btn" data-sec-visible="<?= (int) $s['is_visible'] ? 0 : 1 ?>" title="<?= (int) $s['is_visible'] ? 'Hide from the page' : 'Show on the page' ?>"><?= icon((int) $s['is_visible'] ? 'eye' : 'eye-off') ?></button>
                         <button type="button" class="icon-btn" data-sec-open aria-expanded="false" title="Edit"><?= icon('edit') ?></button>
+                        <button type="button" class="icon-btn is-delete" data-sec-remove title="Remove the <?= e(strtolower($def['label'])) ?> section" aria-label="Remove the <?= e(strtolower($def['label'])) ?> section"><?= icon('trash') ?></button>
                     </div>
                 </div>
                 <div class="sec-item-body" hidden>
@@ -120,6 +141,19 @@ require ROOT_PATH . '/components/app-start.php';
                                 <?php endfor; ?>
                                 </div>
                             </div>
+                        <?php elseif ($s['section_type'] === 'STEPS'): ?>
+                            <div class="field"><span class="label">Steps <span class="faint">(2 to 6, in order)</span></span>
+                                <ol class="steps-edit" data-steps><?php foreach ($set['steps'] ?? [] as $st): ?><?= step_row($st) ?><?php endforeach; ?></ol>
+                                <template data-step-template><?= step_row() ?></template>
+                                <button type="button" class="btn btn-sm" data-step-add style="margin-top:8px"><?= icon('plus') ?>Add a step</button>
+                            </div>
+                            <div class="field"><label>Button text</label><input class="input" name="button_label" maxlength="40" value="<?= e((string) ($set['button_label'] ?? '')) ?>" placeholder="Start your order" style="max-width:320px">
+                                <span class="help">The button opens the menu for ordering (guests sign in first). Leave it empty to show no button.</span></div>
+                        <?php elseif ($s['section_type'] === 'EVENTS'): ?>
+                            <label class="check"><input type="checkbox" name="show_past" data-single<?= !empty($set['show_past']) ? ' checked' : '' ?>><span>Also show recent past events (news), after the upcoming ones</span></label>
+                            <div class="field"><label>How many past events</label><select class="select" name="past_count" style="max-width:160px">
+                                <?php foreach ([3, 4, 6, 8, 12] as $n): ?><option value="<?= $n ?>"<?= (int) ($set['past_count'] ?? 6) === $n ? ' selected' : '' ?>><?= $n ?></option><?php endforeach; ?>
+                            </select></div>
                         <?php elseif ($s['section_type'] === 'VISIT'): ?>
                             <p class="notice"><?= icon('info') ?><span>Hours, address, phone and the map pin come from <a href="<?= e(page_url('admin.settings')) ?>">Settings</a>.</span></p>
                         <?php elseif ($s['section_type'] === 'MENU'): ?>
@@ -132,7 +166,7 @@ require ROOT_PATH . '/components/app-start.php';
                             <label class="check"><input type="checkbox" name="autoplay" data-single<?= !isset($set['autoplay']) || $set['autoplay'] ? ' checked' : '' ?>><span>Play the slides on their own (each slide sets its own time)</span></label>
                         <?php endif; ?>
                         <div class="sec-form-foot">
-                            <button type="button" class="btn btn-ghost btn-sm" data-sec-remove><?= icon('archive') ?>Remove section</button>
+                            <button type="button" class="btn btn-ghost btn-sm is-delete" data-sec-remove><?= icon('trash') ?>Remove section</button>
                             <span class="grow"></span>
                             <button type="submit" class="btn btn-primary btn-sm">Save <?= e(strtolower($def['label'])) ?></button>
                         </div>
@@ -151,6 +185,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <button type="button" class="icon-btn" data-slide-move="<?= (int) $sl['slide_id'] ?>" data-dir="-1" title="Move up"<?= $k === 0 ? ' disabled' : '' ?>><?= icon('chevron-up') ?></button>
                                 <button type="button" class="icon-btn" data-slide-move="<?= (int) $sl['slide_id'] ?>" data-dir="1" title="Move down"<?= $k === count($slides) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
                                 <button type="button" class="icon-btn" data-slide-edit="<?= (int) $sl['slide_id'] ?>" title="Edit the slide"><?= icon('edit') ?></button>
+                                <button type="button" class="icon-btn is-delete" data-slide-delete="<?= (int) $sl['slide_id'] ?>" title="Remove the slide" aria-label="Remove the slide"><?= icon('trash') ?></button>
                             </div>
                         <?php endforeach; ?>
                         <?php if (!$slides): ?><p class="muted small">No slides yet. The carousel stays hidden until it has one.</p><?php endif; ?>
@@ -168,7 +203,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <button type="button" class="icon-btn" data-feat-move="<?= (int) $p['feature']['featured_id'] ?>" data-dir="-1" title="Move up"<?= $k === 0 ? ' disabled' : '' ?>><?= icon('chevron-up') ?></button>
                                 <button type="button" class="icon-btn" data-feat-move="<?= (int) $p['feature']['featured_id'] ?>" data-dir="1" title="Move down"<?= $k === count($featured) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
                                 <button type="button" class="icon-btn" data-feat-edit="<?= (int) $p['product_id'] ?>" title="Tagline and photo"><?= icon('edit') ?></button>
-                                <button type="button" class="icon-btn" data-feat-remove="<?= (int) $p['product_id'] ?>" data-name="<?= e($p['product_name']) ?>" title="Stop featuring"><?= icon('x') ?></button>
+                                <button type="button" class="icon-btn is-delete" data-feat-remove="<?= (int) $p['product_id'] ?>" data-name="<?= e($p['product_name']) ?>" title="Stop featuring" aria-label="Stop featuring <?= e($p['product_name']) ?>"><?= icon('trash') ?></button>
                             </div>
                         <?php endforeach; ?>
                         </div>
@@ -189,7 +224,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <span class="mini-thumb"><?php if ($ev['image_path']): ?><img src="<?= e(url($ev['image_path'])) ?>" alt=""><?php else: ?><?= icon('calendar') ?><?php endif; ?></span>
                                 <div class="grow"><strong><?= e($ev['title']) ?></strong><small><?= e(fmt_date($ev['starts_at'], 'D, M j · g:i A')) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?><?= $past ? ' · past' : ((int) $ev['is_visible'] ? '' : ' · hidden') ?></small></div>
                                 <button type="button" class="icon-btn" data-event-edit="<?= (int) $ev['event_id'] ?>" title="Edit"><?= icon('edit') ?></button>
-                                <button type="button" class="icon-btn" data-event-archive="<?= (int) $ev['event_id'] ?>" data-name="<?= e($ev['title']) ?>" title="Archive"><?= icon('archive') ?></button>
+                                <button type="button" class="icon-btn is-delete" data-event-archive="<?= (int) $ev['event_id'] ?>" data-name="<?= e($ev['title']) ?>" title="Delete the event" aria-label="Delete <?= e($ev['title']) ?>"><?= icon('trash') ?></button>
                             </div>
                         <?php endforeach; ?>
                         <?php if (!$events): ?><p class="muted small">No events yet. The section stays hidden until one is coming up.</p><?php endif; ?>
@@ -204,7 +239,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <div class="photo-tools">
                                     <button type="button" class="icon-btn" data-photo-move="<?= (int) $ph['photo_id'] ?>" data-dir="-1" title="Move earlier"<?= $k === 0 ? ' disabled' : '' ?>><?= icon('chevron-left') ?></button>
                                     <button type="button" class="icon-btn" data-photo-move="<?= (int) $ph['photo_id'] ?>" data-dir="1" title="Move later"<?= $k === count($photos) - 1 ? ' disabled' : '' ?>><?= icon('chevron-right') ?></button>
-                                    <button type="button" class="icon-btn" data-photo-archive="<?= (int) $ph['photo_id'] ?>" title="Remove the photo"><?= icon('archive') ?></button>
+                                    <button type="button" class="icon-btn is-delete" data-photo-archive="<?= (int) $ph['photo_id'] ?>" title="Remove the photo" aria-label="Remove the photo"><?= icon('trash') ?></button>
                                 </div></figure>
                         <?php endforeach; ?>
                         </div>
@@ -237,6 +272,6 @@ require ROOT_PATH . '/components/app-start.php';
 <datalist id="link-targets">
     <option value="pages/customer/order.php">Menu page for ordering (sign in first for guests)</option>
     <option value="#featured">Featured section</option><option value="#menu">Menu section</option><option value="#about">About section</option>
-    <option value="#events">Events section</option><option value="#visit">Visit section</option>
+    <option value="#events">Events section</option><option value="#visit">Visit section</option><option value="#how-to-order">How to order section</option>
 </datalist>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

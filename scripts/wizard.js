@@ -169,8 +169,8 @@
     }
     if (key === "details") {
       if (pos && !Cart.lines.length) return "Add items to the ticket first.";
-      if (!val("[data-w=first_name]") || !val("[data-w=last_name]")) return "Enter the first and last name.";
-      if (val("[data-w=contact_number]").replace(/\D/g, "").length < 10) return "Enter a mobile number with 11 digits, like 0917 555 0100.";
+      const bad = App.checkFields($("[data-pane=details]") || document);   // names, mobile and address (rules in app.js)
+      if (bad) return bad;
       if (!st.type) return "Choose dine in, pick up or delivery.";
       if (st.type === "DELIVERY") {
         if (st.area === "LRN") {

@@ -27,12 +27,13 @@ ACTOR_FKS = {
     ("inventory_batches", "created_by"), ("inventory_movements", "performed_by"), ("orders", "taken_by"), ("orders", "cancelled_by"),
     ("order_status_history", "changed_by"), ("payments", "received_by"), ("order_deliveries", "runner_id"),
     ("site_sections", "updated_by"), ("audit_logs", "user_id"), ("system_settings", "updated_by"),
-    ("schedule_days", "updated_by"), ("cafe_special_days", "updated_by"),
+    ("schedule_days", "updated_by"), ("cafe_special_days", "created_by"),
+    ("customer_favorites", "user_id"),
 }
 
 # How each relationship reads from the parent (left) to the child (right).
 VERBS = {
-    ("user_roles", "user_id"): "holds", ("user_roles", "role_id"): "granted as", ("scholars", "user_id"): "has profile",
+    ("user_roles", "user_id"): "holds", ("customer_favorites", "product_id"): "starred in", ("customer_favorites", "user_id"): "starred", ("user_roles", "role_id"): "granted as", ("scholars", "user_id"): "has profile",
     ("scholars", "batch_id"): "includes", ("duty_assignments", "staff_id"): "works", ("duty_assignments", "shift_id"): "times",
     ("duty_assignment_stations", "assignment_id"): "covers", ("duty_assignment_stations", "station_id"): "staffed in",
     ("duty_grades", "assignment_id"): "graded in", ("products", "category_id"): "groups", ("product_sizes", "product_id"): "comes in",
@@ -53,7 +54,7 @@ VERBS = {
     ("duty_grades", "graded_by"): "graded", ("inventory_batches", "created_by"): "logged", ("inventory_movements", "performed_by"): "moved stock",
     ("orders", "taken_by"): "rang up", ("orders", "cancelled_by"): "cancelled", ("order_status_history", "changed_by"): "changed status",
     ("payments", "received_by"): "received", ("order_deliveries", "runner_id"): "delivered", ("site_sections", "updated_by"): "edited",
-    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed", ("schedule_days", "updated_by"): "switched", ("cafe_special_days", "updated_by"): "set",
+    ("audit_logs", "user_id"): "did", ("system_settings", "updated_by"): "changed", ("schedule_days", "updated_by"): "switched", ("cafe_special_days", "created_by"): "set",
 }
 
 MODULE_DESC = {
@@ -120,7 +121,7 @@ FULL_LAYOUT = dict(
                    [dict(t="inventory_movements", align="order_item_id", dy=100)]],
         catalog=[[dict(t="categories", y=30)],
                  [dict(t="products", align="category_id"), dict(t="addon_groups", y=430)],
-                 [dict(t="product_sizes", align="product_id"), dict(t="product_addon_groups", align="addon_group_id"), dict(t="addons", y=550)]],
+                 [dict(t="product_sizes", align="product_id"), dict(t="product_addon_groups", align="addon_group_id"), dict(t="addons", y=550), "customer_favorites"]],
         website=[[dict(t="featured_items", y=-100), dict(t="carousel_slides", y=120)],
                  [dict(t="carousel_slide_buttons", align="slide_id"), "site_events"],
                  [dict(t="site_sections", y=-100), "gallery_photos"]],

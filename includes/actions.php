@@ -10,6 +10,18 @@ class UserError extends RuntimeException
 {
 }
 
+/** The row in use (archived_at empty) matching $filter, or null. Soft-delete rule: archived rows are never brought
+ *  back; adding the same thing again inserts a new row with a new id. */
+function live_find(StoreTx $tx, string $table, array $filter): ?array
+{
+    foreach ($tx->where($table, $filter) as $r) {
+        if (empty($r['archived_at'])) {
+            return $r;
+        }
+    }
+    return null;
+}
+
 function fail(string $message): void
 {
     throw new UserError($message);
@@ -21,14 +33,69 @@ function clean_text($v, int $max = 255): string
     return mb_substr($v, 0, $max);
 }
 
-function clean_phone($v): string
+// ───── input rules (the browser checks the same in scripts/app.js, App.check) ─────
+
+/**
+ * A person's first or last name: letters (any language, ñ and accents included), spaces, hyphens, apostrophes and
+ * periods, like "Ma. Cristina", "Dela Cruz-Santos" or "O'Neil". No numbers or other symbols. 2 to 50 characters.
+ */
+function clean_name($v, string $label = 'name'): string
 {
-    $v = trim((string) $v);
-    $digits = preg_replace('/\D/', '', $v);
-    if (strlen($digits) < 10 || strlen($digits) > 13) {
-        fail('Enter a mobile number with 11 digits, like 0917 555 0100.');
+    $v = clean_text($v, 50);
+    if ($v === '') {
+        fail('Enter the ' . $label . '.');
     }
-    return mb_substr($v, 0, 20);
+    if (preg_match('/\d/u', $v)) {
+        fail('The ' . $label . ' can\'t have numbers.');
+    }
+    if (!preg_match("/^[\\p{L}\\p{M}][\\p{L}\\p{M} .'\x{2019}-]*$/u", $v)) {
+        fail('The ' . $label . ' can only have letters, spaces, hyphens (-), apostrophes (\') and periods (.).');
+    }    if (preg_match_all('/\p{L}/u', $v) < 2) {
+        fail('The ' . $label . ' needs at least 2 letters.');
+    }
+
+    return $v;
+}
+
+/** An e-mail address, trimmed and in lower case. */
+function clean_email($v): string
+{
+    $v = strtolower(trim((string) $v));
+    if ($v === '') {
+        fail('Enter the e-mail address.');
+    }
+    if (strlen($v) > 150 || !filter_var($v, FILTER_VALIDATE_EMAIL) || !preg_match('/@[^@]+\.[a-z]{2,}$/', $v)) {
+        fail('Enter a valid e-mail address, like name@example.com.');
+    }
+    return $v;
+}
+
+/**
+ * A Philippine mobile number: 09XX XXX XXXX, also accepted as +63 9XX XXX XXXX or 639XXXXXXXXX.
+ * Spaces, dashes, dots and brackets are fine; letters are not. Saved as "0917 555 0100".
+ * $landline also allows landlines with an area code, like (045) 123 4567 (the café's own phone).
+ */
+function clean_phone($v, bool $landline = false): string
+{
+    $raw = trim((string) $v);
+    if ($raw === '') {
+        fail($landline ? 'Enter the phone number.' : 'Enter a mobile number, like 0917 555 0100.');
+    }
+    if (preg_match('/[^0-9+\s().-]/', $raw) || substr_count($raw, '+') > 1 || (str_contains($raw, '+') && $raw[0] !== '+')) {
+        fail('The number can only have digits, spaces and dashes (and + at the start), like 0917 555 0100.');
+    }
+    $d = preg_replace('/\D/', '', $raw);
+    if (str_starts_with($d, '63') && strlen($d) === 12) {
+        $d = '0' . substr($d, 2);
+    }
+    if (preg_match('/^09\d{9}$/', $d)) {
+        return substr($d, 0, 4) . ' ' . substr($d, 4, 3) . ' ' . substr($d, 7);
+    }
+    if ($landline && preg_match('/^0[2-8]\d{6,9}$/', $d)) {
+        return $raw;
+    }
+    fail($landline ? 'Enter a mobile number (0917 555 0100) or a landline with its area code ((045) 123 4567).'
+        : 'Enter a Philippine mobile number with 11 digits starting with 09, like 0917 555 0100.');
 }
 
 function require_password_rules(string $pw): void
@@ -40,7 +107,7 @@ function require_password_rules(string $pw): void
 
 function email_taken(string $email, ?int $exceptId = null): bool
 {
-    foreach (rows('users') as $u) {
+    foreach (live_rows('users') as $u) {   // an archived account's e-mail can be used by a new account (new row)
         if (strtolower($u['email']) === strtolower($email) && (int) $u['user_id'] !== (int) $exceptId) {
             return true;
         }
@@ -57,16 +124,10 @@ function role_id_of(string $code): int
 
 function signup_customer(array $in): array
 {
-    $first = clean_text($in['first_name'] ?? '', 50);
-    $last = clean_text($in['last_name'] ?? '', 50);
-    $email = strtolower(clean_text($in['email'] ?? '', 150));
+    $first = clean_name($in['first_name'] ?? '', 'first name');
+    $last = clean_name($in['last_name'] ?? '', 'last name');
+    $email = clean_email($in['email'] ?? '');
     $pw = (string) ($in['password'] ?? '');
-    if ($first === '' || $last === '') {
-        fail('Enter your first and last name.');
-    }
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        fail('Enter a valid e-mail address.');
-    }
     if (email_taken($email)) {
         fail('That e-mail already has an account. Sign in instead.');
     }
@@ -86,11 +147,8 @@ function signup_customer(array $in): array
 
 function save_profile(array $me, array $in): void
 {
-    $first = clean_text($in['first_name'] ?? '', 50);
-    $last = clean_text($in['last_name'] ?? '', 50);
-    if ($first === '' || $last === '') {
-        fail('Enter your first and last name.');
-    }
+    $first = clean_name($in['first_name'] ?? '', 'first name');
+    $last = clean_name($in['last_name'] ?? '', 'last name');
     $phone = clean_phone($in['contact_number'] ?? '');
     $pw = (string) ($in['new_password'] ?? '');
     if ($pw !== '') {
@@ -260,11 +318,8 @@ function next_order_number(StoreTx $tx): string
  */
 function check_order_details(array $in, float $subtotal): array
 {
-    $first = clean_text($in['first_name'] ?? '', 50);
-    $last = clean_text($in['last_name'] ?? '', 50);
-    if ($first === '' || $last === '') {
-        fail('Enter the first and last name for the order.');
-    }
+    $first = clean_name($in['first_name'] ?? '', 'first name');
+    $last = clean_name($in['last_name'] ?? '', 'last name');
     $phone = clean_phone($in['contact_number'] ?? '');
     $type = $in['order_type'] ?? '';
     if (!in_array($type, ['DINE_IN', 'PICKUP', 'DELIVERY'], true)) {
@@ -284,6 +339,9 @@ function check_order_details(array $in, float $subtotal): array
                 fail('Choose the building and room inside La Rose Noire.');
             }
             $dept = clean_text($d['department'] ?? '', 100);
+            if ($dept !== '' && !preg_match('/\p{L}/u', $dept)) {
+                fail('Type the department name, like Finance or IT.');
+            }
             if ($dept === '') {
                 fail('Type your department so the runner knows who to look for.');
             }
@@ -308,6 +366,9 @@ function check_order_details(array $in, float $subtotal): array
             $addr = clean_text($d['address'] ?? '', 255);
             if ($addr === '') {
                 fail('Type the house number and street so the runner can find you.');
+            }
+            if (mb_strlen($addr) < 5 || !preg_match('/\p{L}/u', $addr)) {
+                fail('Type the full address: house number, street and barangay.');
             }
             $min = (float) setting('delivery_min_outside', 0);
             if ($subtotal < $min) {
@@ -494,6 +555,8 @@ function retry_payment(array $me, int $orderId): string
         $tx->insert('payments', ['order_id' => $orderId, 'payment_method' => 'PAYMONGO', 'amount' => $o['total_amount'], 'payment_status' => 'PENDING',
             'paymongo_checkout_session_id' => $session, 'checkout_url' => $urlTo, 'created_at' => now()]);
         $tx->update('orders', ['order_id' => $orderId], ['payment_status' => 'PENDING']);
+        audit_tx($tx, 'PAYMENT', 'Orders', 'payments', $orderId, "Started a new online payment for {$o['order_number']} (the earlier attempt expired)",
+            ['payment_status' => $o['payment_status']], ['payment_status' => 'PENDING']);
         return $urlTo;
     });
 }
@@ -627,6 +690,8 @@ function rate_order(array $me, int $orderId, int $stars, string $comment, bool $
         $tx->insert('order_ratings', ['order_id' => $orderId, 'rating' => $stars, 'comment' => $comment ?: null, 'show_on_home' => $showOnHome ? 1 : 0, 'rated_at' => $now]);
         $tx->update('orders', ['order_id' => $orderId], ['status_id' => status_id('RATED'), 'updated_at' => $now]);
         $tx->insert('order_status_history', ['order_id' => $orderId, 'status_id' => status_id('RATED'), 'changed_by' => $me['user_id'], 'remarks' => "{$stars} stars", 'changed_at' => $now]);
+        audit_tx($tx, 'STATUS_CHANGE', 'Orders', 'order_ratings', $orderId, "Rated {$o['order_number']} {$stars} star" . ($stars === 1 ? '' : 's') . ($showOnHome ? ' (may show on the home page)' : ''),
+            null, ['rating' => $stars]);
     });
 }
 
@@ -849,6 +914,9 @@ function set_archived(string $table, int $id, bool $archive): string
         fail('That list can\'t be archived here.');
     }
     [$pk, $nameCol, $module] = $def;
+    if (!$archive) {
+        fail('Deleted items stay deleted. Add it again instead; it gets a new row.');
+    }
     return Store::transaction(function (StoreTx $tx) use ($table, $id, $archive, $pk, $nameCol, $module) {
         $r = $tx->find($table, [$pk => $id]);
         if (!$r) {
@@ -877,9 +945,9 @@ function save_category(array $in): array
         fail('Name the category.');
     }
     $id = (int) ($in['category_id'] ?? 0);
-    foreach (rows('categories') as $c) {
+    foreach (live_rows('categories') as $c) {   // a deleted category's name can be used again (as a new row)
         if (strcasecmp($c['category_name'], $name) === 0 && (int) $c['category_id'] !== $id) {
-            fail('There is already a category called ' . $c['category_name'] . (empty($c['archived_at']) ? '.' : ' (archived). Restore it instead.'));
+            fail('There is already a category called ' . $c['category_name'] . '.');
         }
     }
     $desc = clean_text($in['description'] ?? '', 255) ?: null;
@@ -909,6 +977,127 @@ function reorder(string $table, string $pk, string $col, array $ids, string $mod
     });
 }
 
+/**
+ * Create or change an add-on group with its choices (from the product pop-up on Menu).
+ * $in: addon_group_id (0 = new), group_name, selection_type SINGLE|MULTIPLE, is_required, max_selections,
+ *      options: [{ addon_id (0 = new), addon_name, price, is_available }] in the order shown.
+ * A choice left out of options is deleted (soft). Groups are shared: every product that uses the group sees the change.
+ */
+function save_addon_group(array $in): array
+{
+    $id = (int) ($in['addon_group_id'] ?? 0);
+    $name = clean_text($in['group_name'] ?? '', 60);
+    if ($name === '') {
+        fail('Name the add-on group, for example Milk or Extras.');
+    }
+    foreach (live_rows('addon_groups') as $g) {
+        if (strcasecmp($g['group_name'], $name) === 0 && (int) $g['addon_group_id'] !== $id) {
+            fail('There is already an add-on group called ' . $g['group_name'] . '. Tick it instead, or use another name.');
+        }
+    }
+    $type = ($in['selection_type'] ?? '') === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE';
+    $required = !empty($in['is_required']) && $in['is_required'] !== '0' ? 1 : 0;
+    $opts = [];
+    $seen = [];
+    foreach (array_values((array) ($in['options'] ?? [])) as $i => $o) {
+        $on = clean_text($o['addon_name'] ?? '', 60);
+        if ($on === '') {
+            continue;
+        }
+        if (isset($seen[mb_strtolower($on)])) {
+            fail('The choice ' . $on . ' is listed twice.');
+        }
+        $seen[mb_strtolower($on)] = true;
+        $price = $o['price'] ?? 0;
+        if ($price === '' || $price === null) {
+            $price = 0;
+        }
+        if (!is_numeric($price) || (float) $price < 0 || (float) $price > 99999) {
+            fail('Enter a price from 0 for ' . $on . '.');
+        }
+        $opts[] = ['addon_id' => (int) ($o['addon_id'] ?? 0), 'addon_name' => $on, 'price' => round((float) $price, 2),
+            'is_available' => !isset($o['is_available']) || ($o['is_available'] && $o['is_available'] !== '0') ? 1 : 0, 'sort_order' => count($opts) + 1];
+    }
+    if (count($opts) < 1) {
+        fail('Add at least one choice to the group.');
+    }
+    $max = null;
+    if ($type === 'MULTIPLE') {
+        $max = ($in['max_selections'] ?? '') === '' || $in['max_selections'] === null ? null : (int) $in['max_selections'];
+        if ($max !== null && ($max < 1 || $max > count($opts))) {
+            fail('"Most choices" must be from 1 to ' . count($opts) . ', or empty for no limit.');
+        }
+    }
+    return Store::transaction(function (StoreTx $tx) use ($id, $name, $type, $required, $max, $opts) {
+        $row = ['group_name' => $name, 'selection_type' => $type, 'is_required' => $required, 'max_selections' => $max];
+        if ($id) {
+            $old = $tx->find('addon_groups', ['addon_group_id' => $id]);
+            if (!$old || !empty($old['archived_at'])) {
+                fail('That add-on group was not found.');
+            }
+            $tx->update('addon_groups', ['addon_group_id' => $id], $row);
+            [$o, $n] = diff_rows($old, $row);
+            if ($o) {
+                audit_tx($tx, 'UPDATE', 'Menu', 'addon_groups', $id, "Edited the add-on group {$name}", $o, $n);
+            }
+        } else {
+            $maxOrder = max(array_merge([0], array_map(fn ($g) => (int) $g['sort_order'], $tx->all('addon_groups'))));
+            $g = $tx->insert('addon_groups', $row + ['sort_order' => $maxOrder + 1]);
+            $id = (int) $g['addon_group_id'];
+            audit_tx($tx, 'CREATE', 'Menu', 'addon_groups', $id, "Added the add-on group {$name}");
+        }
+        $current = [];
+        foreach ($tx->all('addons') as $a) {
+            if ((int) $a['addon_group_id'] !== $id || !empty($a['archived_at'])) {
+                continue;
+            }
+            $current[(int) $a['addon_id']] = $a;
+        }
+        $kept = [];
+        foreach ($opts as $o) {
+            $aid = $o['addon_id'];
+            $vals = ['addon_name' => $o['addon_name'], 'price' => $o['price'], 'is_available' => $o['is_available'], 'sort_order' => $o['sort_order']];
+            if ($aid && isset($current[$aid])) {
+                $kept[$aid] = true;
+                [$ov, $nv] = diff_rows($current[$aid], $vals, ['sort_order']);
+                if (isset($ov['price']) && (float) $ov['price'] === (float) $nv['price']) {
+                    unset($ov['price'], $nv['price']);   // 85.00 and 85 are the same price
+                }
+                $tx->update('addons', ['addon_id' => $aid], $vals);
+                if ($ov) {
+                    audit_tx($tx, 'UPDATE', 'Menu', 'addons', $aid, "Changed the add-on {$o['addon_name']} in {$name}", $ov, $nv);
+                }
+            } else {
+                $a = $tx->insert('addons', $vals + ['addon_group_id' => $id]);
+                audit_tx($tx, 'CREATE', 'Menu', 'addons', $a['addon_id'], "Added the add-on {$o['addon_name']} to {$name}", null, ['price' => $o['price']]);
+            }
+        }
+        foreach ($current as $aid => $a) {
+            if (!isset($kept[$aid])) {
+                $tx->update('addons', ['addon_id' => $aid], ['archived_at' => now()]);
+                audit_tx($tx, 'ARCHIVE', 'Menu', 'addons', $aid, "Deleted the add-on {$a['addon_name']} from {$name}");
+            }
+        }
+        return ['addon_group_id' => $id];
+    });
+}
+
+/** Delete (soft) an add-on group: it leaves every product; past orders keep their add-ons. */
+function archive_addon_group(int $id): string
+{
+    return Store::transaction(function (StoreTx $tx) use ($id) {
+        $g = $tx->find('addon_groups', ['addon_group_id' => $id]);
+        if (!$g || !empty($g['archived_at'])) {
+            fail('That add-on group was not found.');
+        }
+        $now = now();
+        $tx->update('addon_groups', ['addon_group_id' => $id], ['archived_at' => $now]);
+        $tx->update('product_addon_groups', fn ($l) => (int) $l['addon_group_id'] === $id && empty($l['archived_at']), ['archived_at' => $now]);
+        audit_tx($tx, 'ARCHIVE', 'Menu', 'addon_groups', $id, "Deleted the add-on group {$g['group_name']} (taken off every product)");
+        return $g['group_name'];
+    });
+}
+
 function save_product(array $in): array
 {
     $id = (int) ($in['product_id'] ?? 0);
@@ -924,7 +1113,7 @@ function save_product(array $in): array
     if ($sku === '' || !preg_match('/^[A-Z0-9-]+$/', $sku)) {
         fail('Give the product a code using letters, numbers and dashes, like VIE-BCR.');
     }
-    foreach (rows('products') as $p) {
+    foreach (live_rows('products') as $p) {
         if ($p['sku'] === $sku && (int) $p['product_id'] !== $id) {
             fail("The code {$sku} is already used by {$p['product_name']}.");
         }
@@ -968,7 +1157,7 @@ function save_product(array $in): array
                 $sname = clean_text($s['size_name'], 30);
                 $row = ['product_id' => $id, 'size_name' => $sname, 'price_adjustment' => round((float) ($s['price_adjustment'] ?? 0), 2),
                     'is_default' => $i === 0 ? 1 : 0, 'sort_order' => $i + 1, 'archived_at' => null];
-                $existing = $tx->find('product_sizes', ['product_id' => $id, 'size_name' => $sname]);
+                $existing = live_find($tx, 'product_sizes', ['product_id' => $id, 'size_name' => $sname]);
                 if ($existing) {
                     $tx->update('product_sizes', ['size_id' => $existing['size_id']], $row);
                     $keep[] = (int) $existing['size_id'];
@@ -980,11 +1169,8 @@ function save_product(array $in): array
         }
         if (array_key_exists('addon_group_ids', $in)) {
             foreach ($groupIds as $g) {
-                $l = $tx->find('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);
-                if ($l) {
-                    $tx->update('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g], ['archived_at' => null]);
-                } else {
-                    $tx->insert('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);
+                if (!live_find($tx, 'product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g])) {
+                    $tx->insert('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);   // a new row, even if it was taken off before
                 }
             }
             $tx->update('product_addon_groups', fn ($l) => (int) $l['product_id'] === $id && !in_array((int) $l['addon_group_id'], $groupIds, true) && empty($l['archived_at']), ['archived_at' => now()]);
@@ -1014,27 +1200,26 @@ function set_featured(int $productId, bool $on, ?string $tagline = null, ?string
         if (!$p) {
             fail('That product was not found.');
         }
-        $f = $tx->find('featured_items', ['product_id' => $productId]);
+        $f = live_find($tx, 'featured_items', ['product_id' => $productId]);   // featuring it again later adds a new row
         if ($on) {
             $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('featured_items'))));
             if ($f) {
-                $changes = ['archived_at' => null];
-                if (!empty($f['archived_at'])) {
-                    $changes['display_order'] = $max + 1;
-                }
+                $changes = [];
                 if ($tagline !== null) {
                     $changes['tagline'] = clean_text($tagline, 120) ?: null;
                 }
                 if ($image !== null) {
                     $changes['custom_image_path'] = $image ?: null;
                 }
-                $tx->update('featured_items', ['featured_id' => $f['featured_id']], $changes);
+                if ($changes) {
+                    $tx->update('featured_items', ['featured_id' => $f['featured_id']], $changes);
+                }
             } else {
                 $tx->insert('featured_items', ['product_id' => $productId, 'tagline' => $tagline !== null ? (clean_text($tagline, 120) ?: null) : null,
                     'custom_image_path' => $image ?: null, 'display_order' => $max + 1, 'created_at' => now()]);
             }
             audit_tx($tx, 'UPDATE', 'Home page', 'featured_items', $productId, "Featured {$p['product_name']}");
-        } elseif ($f && empty($f['archived_at'])) {
+        } elseif ($f) {
             $tx->update('featured_items', ['featured_id' => $f['featured_id']], ['archived_at' => now()]);
             audit_tx($tx, 'ARCHIVE', 'Home page', 'featured_items', $f['featured_id'], "Stopped featuring {$p['product_name']}");
         }
@@ -1071,9 +1256,7 @@ function save_duty(array $admin, array $in): array
     $notes = clean_text($in['notes'] ?? '', 255) ?: null;
     return Store::transaction(function (StoreTx $tx) use ($admin, $staffId, $date, $type, $shift, $stations, $notes) {
         $existing = null;
-        foreach ($tx->where('duty_assignments', ['staff_id' => $staffId, 'duty_date' => $date]) as $a) {
-            $existing = $a;
-        }
+        $existing = live_find($tx, 'duty_assignments', ['staff_id' => $staffId, 'duty_date' => $date]);   // a removed day comes back as a new row
         // set by hand: an Automatic day leaves this person's duty as the admin made it
         $fields = ['duty_type' => $type, 'shift_id' => $shift['shift_id'] ?? null, 'notes' => $notes, 'assigned_by' => $admin['user_id'], 'is_automatic' => 0, 'archived_at' => null];
         if ($existing) {
@@ -1117,9 +1300,7 @@ function remove_duty(int $assignmentId, ?array $admin = null): void
 function sync_duty_stations(StoreTx $tx, int $aid, array $stations): void
 {
     foreach ($stations as $sid) {
-        if ($tx->find('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid])) {
-            $tx->update('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid], ['archived_at' => null]);
-        } else {
+        if (!live_find($tx, 'duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid])) {
             $tx->insert('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid]);
         }
     }
@@ -1257,7 +1438,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
     foreach ($plan as $uid => $p) {
         usort($p['stations'], fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
         $fields = ['duty_type' => 'WORK', 'shift_id' => $p['shift'], 'notes' => null, 'assigned_by' => $admin['user_id'] ?? null, 'is_automatic' => 1, 'archived_at' => null];
-        if ($p['cur']) {
+        if ($p['cur'] && empty($p['cur']['archived_at'])) {
             $tx->update('duty_assignments', ['assignment_id' => $p['cur']['assignment_id']], $fields + ['updated_at' => now()]);
             $aid = (int) $p['cur']['assignment_id'];
         } else {
@@ -1358,6 +1539,43 @@ function section_types(): array
     return require ROOT_PATH . '/includes/site_templates.php';
 }
 
+/** Icons a How to order step can use, with the name shown in the builder. */
+function step_icons(): array
+{
+    return ['menu-book' => 'Menu', 'cart' => 'Cart', 'bag' => 'Bag', 'cup' => 'Coffee cup', 'oven' => 'Oven', 'truck' => 'Delivery',
+        'pin' => 'Map pin', 'building' => 'Building', 'cash' => 'Cash', 'card' => 'Card', 'qr' => 'QR code', 'receipt' => 'Receipt',
+        'clock' => 'Clock', 'bell' => 'Bell', 'chat' => 'Chat', 'check' => 'Check', 'star' => 'Star', 'user' => 'Account', 'sparkle' => 'Sparkle'];
+}
+
+/** Clean the steps of a How to order section: 2 to 6 steps, each with a title, a short line and a known icon. */
+function clean_steps($steps): array
+{
+    $icons = step_icons();
+    $out = [];
+    foreach (is_array($steps) ? $steps : [] as $st) {
+        if (!is_array($st)) {
+            continue;
+        }
+        $title = clean_text($st['title'] ?? '', 60);
+        $text = clean_text($st['text'] ?? '', 200);
+        if ($title === '' && $text === '') {
+            continue;
+        }
+        if ($title === '') {
+            fail('Give step ' . (count($out) + 1) . ' a title.');
+        }
+        $icon = (string) ($st['icon'] ?? '');
+        $out[] = ['icon' => isset($icons[$icon]) ? $icon : 'check', 'title' => $title, 'text' => $text];
+    }
+    if (count($out) < 2) {
+        fail('How to order needs at least 2 steps.');
+    }
+    if (count($out) > 6) {
+        fail('How to order can have up to 6 steps.');
+    }
+    return $out;
+}
+
 /** Add a section type to the home page. One of each type: adding a removed type brings it back with its content. */
 function add_section(array $admin, string $type, string $template): array
 {
@@ -1369,16 +1587,12 @@ function add_section(array $admin, string $type, string $template): array
         $template = array_key_first($types[$type]['templates']);
     }
     return Store::transaction(function (StoreTx $tx) use ($admin, $type, $template, $types) {
-        $s = $tx->find('site_sections', ['section_type' => $type]);
+        $s = live_find($tx, 'site_sections', ['section_type' => $type]);
         $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('site_sections'))));
-        if ($s && empty($s['archived_at'])) {
+        if ($s) {
             fail("The page already has a {$types[$type]['label']} section. Each type can be added once.");
         }
-        if ($s) {
-            $tx->update('site_sections', ['section_id' => $s['section_id']], ['archived_at' => null, 'template_code' => $template, 'display_order' => $max + 1, 'is_visible' => 1, 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
-            audit_tx($tx, 'RESTORE', 'Home page', 'site_sections', $s['section_id'], "Added the {$types[$type]['label']} section back (restored its content)");
-            return ['section_id' => (int) $s['section_id'], 'restored' => true];
-        }
+        // a section that was removed before stays archived; adding the type again starts a new row
         $d = $types[$type]['defaults'];
         $s = $tx->insert('site_sections', ['section_type' => $type, 'template_code' => $template, 'heading' => $d['heading'] ?? null,
             'subheading' => $d['subheading'] ?? null, 'body' => $d['body'] ?? null, 'image_path' => $d['image_path'] ?? null,
@@ -1416,6 +1630,10 @@ function update_section(array $admin, int $id, array $in): void
         }
         if (array_key_exists('is_visible', $in)) {
             $changes['is_visible'] = $in['is_visible'] ? 1 : 0;
+        }
+        if (array_key_exists('settings', $in) && $s['section_type'] === 'STEPS') {
+            $set = (array) $in['settings'];
+            $in['settings'] = ['steps' => clean_steps($set['steps'] ?? []), 'button_label' => clean_text($set['button_label'] ?? '', 40)];
         }
         if (array_key_exists('settings', $in)) {
             $old = $s['settings_json'] ? (json_decode($s['settings_json'], true) ?: []) : [];
@@ -1621,15 +1839,9 @@ function media_library(string $kind = 'image'): array
 function save_user(array $admin, array $in): array
 {
     $id = (int) ($in['user_id'] ?? 0);
-    $first = clean_text($in['first_name'] ?? '', 50);
-    $last = clean_text($in['last_name'] ?? '', 50);
-    $email = strtolower(clean_text($in['email'] ?? '', 150));
-    if ($first === '' || $last === '') {
-        fail('Enter the first and last name.');
-    }
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        fail('Enter a valid e-mail address.');
-    }
+    $first = clean_name($in['first_name'] ?? '', 'first name');
+    $last = clean_name($in['last_name'] ?? '', 'last name');
+    $email = clean_email($in['email'] ?? '');
     if (email_taken($email, $id ?: null)) {
         fail('Another account already uses that e-mail.');
     }
@@ -1655,6 +1867,9 @@ function save_user(array $admin, array $in): array
         if ($no === '') {
             fail('Enter the scholar ID, like SCH-2026B-010.');
         }
+        if (!preg_match('/^[A-Z0-9][A-Z0-9-]{2,29}$/', $no)) {
+            fail('The scholar ID can only have letters, numbers and dashes, like SCH-2026B-010.');
+        }
         $ts = $in['training_start'] ?? $batch['start_date'];
         $te = $in['training_end'] ?? $batch['end_date'];
         if (!$ts || !$te || $te <= $ts) {
@@ -1663,7 +1878,7 @@ function save_user(array $admin, array $in): array
         $scholar = ['batch_id' => (int) $batch['batch_id'], 'scholar_no' => $no, 'training_start' => $ts, 'training_end' => $te,
             'training_status' => in_array($in['training_status'] ?? '', ['IN_TRAINING', 'ON_LEAVE', 'GRADUATED', 'DROPPED'], true) ? $in['training_status'] : 'IN_TRAINING',
             'remarks' => clean_text($in['scholar_remarks'] ?? '', 500) ?: null];
-        foreach (rows('scholars') as $s) {
+        foreach (live_rows('scholars') as $s) {
             if ($s['scholar_no'] === $no && (int) $s['user_id'] !== $id) {
                 fail("The scholar ID {$no} is already used.");
             }
@@ -1695,19 +1910,16 @@ function save_user(array $admin, array $in): array
         // roles: Staff and Admin follow the checkboxes; Customer is never added or removed here
         foreach (['STAFF', 'ADMIN'] as $code) {
             $rid = role_id_of($code);
-            $link = $tx->find('user_roles', ['user_id' => $id, 'role_id' => $rid]);
+            $link = live_find($tx, 'user_roles', ['user_id' => $id, 'role_id' => $rid]);
             $on = in_array($code, $want, true);
-            if ($on && (!$link || !empty($link['archived_at']))) {
-                if ($link) {
-                    $tx->update('user_roles', ['user_id' => $id, 'role_id' => $rid], ['archived_at' => null, 'assigned_by' => $admin['user_id'], 'assigned_at' => $now]);
-                } else {
-                    $tx->insert('user_roles', ['user_id' => $id, 'role_id' => $rid, 'assigned_by' => $admin['user_id'], 'assigned_at' => $now]);
-                }
-            } elseif (!$on && $link && empty($link['archived_at'])) {
+            if ($on && !$link) {
+                // giving a role back adds a new row; the old one stays archived as history
+                $tx->insert('user_roles', ['user_id' => $id, 'role_id' => $rid, 'assigned_by' => $admin['user_id'], 'assigned_at' => $now]);
+            } elseif (!$on && $link) {
                 if ($code === 'ADMIN' && $id === (int) $admin['user_id']) {
                     fail('You can\'t remove your own Admin role.');
                 }
-                $tx->update('user_roles', ['user_id' => $id, 'role_id' => $rid], ['archived_at' => $now]);
+                $tx->update('user_roles', ['user_role_id' => $link['user_role_id']], ['archived_at' => $now]);
             }
         }
         $activeRoles = array_filter($tx->where('user_roles', ['user_id' => $id]), fn ($l) => empty($l['archived_at']));
@@ -1727,9 +1939,9 @@ function save_user(array $admin, array $in): array
             fail('Passion needs at least one active admin.');
         }
         if ($scholar) {
-            $s = $tx->find('scholars', ['user_id' => $id]);
+            $s = live_find($tx, 'scholars', ['user_id' => $id]);
             if ($s) {
-                $tx->update('scholars', ['scholar_id' => $s['scholar_id']], $scholar + ['updated_at' => $now, 'archived_at' => null]);
+                $tx->update('scholars', ['scholar_id' => $s['scholar_id']], $scholar + ['updated_at' => $now]);
             } else {
                 $tx->insert('scholars', $scholar + ['user_id' => $id, 'created_at' => $now]);
             }
@@ -1743,7 +1955,10 @@ function save_user(array $admin, array $in): array
 function set_user_archived(array $admin, int $id, bool $archive): string
 {
     if ($id === (int) $admin['user_id']) {
-        fail('You can\'t archive your own account.');
+        fail('You can\'t delete your own account.');
+    }
+    if (!$archive) {
+        fail('Deleted accounts stay deleted. Create the account again instead.');
     }
     return Store::transaction(function (StoreTx $tx) use ($id, $archive) {
         $u = $tx->find('users', ['user_id' => $id]);
@@ -1765,7 +1980,7 @@ function set_user_archived(array $admin, int $id, bool $archive): string
                 fail('Passion needs at least one active admin.');
             }
         }
-        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', 'Users', 'users', $id, ($archive ? 'Archived the account of ' : 'Restored the account of ') . full_name($u),
+        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', 'Users', 'users', $id, 'Deleted the account of ' . full_name($u),
             ['archived_at' => $u['archived_at']], ['archived_at' => $archive ? now() : null]);
         return full_name($u);
     });
@@ -1781,40 +1996,103 @@ const EDITABLE_SETTINGS = [
 ];
 
 /**
- * Mark one date on the opening calendar: 'closed' (with an optional note customers see), 'open' (open on a usual
- * day off), or 'usual' (back to the usual opening days; the special row is archived, not deleted).
+ * Set one date on the opening calendar. $in: date, type CLOSED | HALF_DAY | OPEN | USUAL, open_time / close_time
+ * ('HH:MM', for a half day or an opening on a usual day off), reason (SPECIAL_DAY_REASONS key) and note.
+ * Soft-delete rule: the date's current row is archived and a new row is added for every change; USUAL only
+ * archives it, so the date goes back to the usual opening days.
  */
-function save_special_day(array $admin, string $date, string $state, string $note): array
+function save_special_day(array $admin, array $in): array
 {
+    $date = (string) ($in['date'] ?? '');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) {
         fail('Choose a date.');
     }
     if ($date < today()) {
         fail('Past days stay as they were.');
     }
-    if (!in_array($state, ['closed', 'open', 'usual'], true)) {
-        fail('Choose open, closed or the usual.');
+    $type = strtoupper((string) ($in['type'] ?? ''));
+    if (!in_array($type, ['CLOSED', 'HALF_DAY', 'OPEN', 'USUAL'], true)) {
+        fail('Choose what kind of day it is.');
     }
-    $note = clean_text($note, 100) ?: null;
+    [$usualOpen, $usualClose] = cafe_times();
+    $from = $to = null;
+    if ($type === 'HALF_DAY' || $type === 'OPEN') {
+        $from = preg_match('/^\d{2}:\d{2}$/', (string) ($in['open_time'] ?? '')) ? $in['open_time'] : $usualOpen;
+        $to = preg_match('/^\d{2}:\d{2}$/', (string) ($in['close_time'] ?? '')) ? $in['close_time'] : $usualClose;
+        if ($from >= $to) {
+            fail('The closing time must be after the opening time.');
+        }
+        if ($type === 'HALF_DAY' && $from === $usualOpen && $to === $usualClose) {
+            fail('A half day needs shorter hours than usual. Change the opening or closing time.');
+        }
+    }
+    $reason = strtoupper((string) ($in['reason'] ?? ''));
+    $reason = isset(SPECIAL_DAY_REASONS[$reason]) ? $reason : null;
+    $note = clean_text((string) ($in['note'] ?? ''), 100) ?: null;
     $label = fmt_date($date, 'D, M j, Y');
-    Store::transaction(function (StoreTx $tx) use ($admin, $date, $state, $note, $label) {
-        $row = $tx->find('cafe_special_days', ['special_date' => $date]);
-        if ($state === 'usual') {
-            if ($row && empty($row['archived_at'])) {
-                $tx->update('cafe_special_days', ['special_date' => $date], ['archived_at' => now(), 'updated_by' => $admin['user_id'], 'updated_at' => now()]);
-                audit_tx($tx, 'UPDATE', 'Settings', 'cafe_special_days', $date, "{$label} back to the usual opening days");
+    Store::transaction(function (StoreTx $tx) use ($admin, $date, $type, $from, $to, $reason, $note, $label) {
+        $row = live_find($tx, 'cafe_special_days', ['special_date' => $date]);
+        if ($row) {
+            $tx->update('cafe_special_days', ['special_day_id' => $row['special_day_id']], ['archived_at' => now()]);
+        }
+        if ($type === 'USUAL') {
+            if ($row) {
+                audit_tx($tx, 'ARCHIVE', 'Settings', 'cafe_special_days', $row['special_day_id'], "{$label} back to the usual opening days");
             }
             return;
         }
-        $fields = ['is_open' => $state === 'open' ? 1 : 0, 'note' => $note, 'updated_by' => $admin['user_id'], 'updated_at' => now(), 'archived_at' => null];
-        if ($row) {
-            $tx->update('cafe_special_days', ['special_date' => $date], $fields);
-        } else {
-            $tx->insert('cafe_special_days', $fields + ['special_date' => $date]);
-        }
-        audit_tx($tx, 'UPDATE', 'Settings', 'cafe_special_days', $date, ($state === 'open' ? "Open on {$label}" : "Closed on {$label}") . ($note ? " ({$note})" : ''));
+        $new = $tx->insert('cafe_special_days', ['special_date' => $date, 'day_type' => $type,
+            'open_time' => $from ? $from . ':00' : null, 'close_time' => $to ? $to . ':00' : null,
+            'reason' => $reason, 'note' => $note, 'created_by' => $admin['user_id'], 'created_at' => now()]);
+        $what = ['CLOSED' => "Closed all day on {$label}",
+                 'HALF_DAY' => "Half day on {$label} (" . date('g:i A', strtotime($from)) . ' – ' . date('g:i A', strtotime($to)) . ')',
+                 'OPEN' => "Open on {$label}"][$type];
+        $why = array_filter([$reason ? SPECIAL_DAY_REASONS[$reason] : null, $note]);
+        audit_tx($tx, $row ? 'UPDATE' : 'CREATE', 'Settings', 'cafe_special_days', $new['special_day_id'], $what . ($why ? ' — ' . implode(': ', $why) : ''));
     });
     return cafe_special_days();
+}
+
+/** Validate the Café details social links (all optional, up to 10) and return them as JSON for the social_links setting. */
+function clean_social_links($links): string
+{
+    if (is_string($links)) {
+        $links = json_decode($links, true);
+    }
+    $out = [];
+    foreach (array_values((array) $links) as $i => $l) {
+        $url = trim((string) ($l['url'] ?? ''));
+        $platform = (string) ($l['platform'] ?? 'other');
+        $label = clean_text($l['label'] ?? '', 30);
+        if ($url === '' && $label === '') {
+            continue;   // an empty row is simply left out
+        }
+        $n = $i + 1;
+        if (!isset(SOCIAL_PLATFORMS[$platform])) {
+            fail("Choose the platform for link {$n}.");
+        }
+        if ($platform === 'other' && $label === '') {
+            fail("Name link {$n}, for example Pinterest or our blog.");
+        }
+        if ($url === '') {
+            fail('Paste the link for ' . ($platform === 'other' ? $label : SOCIAL_PLATFORMS[$platform]) . '.');
+        }
+        if (!preg_match('#^https?://#i', $url)) {
+            $url = 'https://' . $url;
+        }
+        if (strlen($url) > 255 || !filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://[^/\s]+\.[a-z]{2,}#i', $url)) {
+            fail('The link for ' . ($platform === 'other' ? $label : SOCIAL_PLATFORMS[$platform]) . ' isn\'t a web address. Paste the full link, like https://www.facebook.com/yourpage.');
+        }
+        $out[] = ['platform' => $platform, 'label' => $platform === 'other' ? $label : '', 'url' => $url];
+    }
+    if (count($out) > 10) {
+        fail('Up to 10 links.');
+    }
+    $json = json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (mb_strlen($json) > 1000) {
+        fail('The links are too long together. Use shorter links or fewer of them.');
+    }
+    return $json;
 }
 
 function save_settings(array $admin, array $in): void
@@ -1834,8 +2112,14 @@ function save_settings(array $admin, array $in): void
         if ($k === 'cafe_building' && !in_array($v, array_column(lrn_map(), 'code'), true)) {
             fail('Choose the building the café is in.');
         }
-        if ($k === 'cafe_email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) {
-            fail('Enter a valid café e-mail.');
+        if ($k === 'cafe_email' && $v !== '') {
+            $v = clean_email($v);
+        }
+        if ($k === 'cafe_phone' && $v !== '') {
+            $v = clean_phone($v, true);
+        }
+        if (in_array($k, ['cafe_name', 'cafe_address'], true) && mb_strlen($v) < 3) {
+            fail($k === 'cafe_name' ? 'Enter the café name.' : 'Enter the café address.');
         }
         $vals[$k] = $v;
     }
@@ -1854,6 +2138,11 @@ function save_settings(array $admin, array $in): void
         }
         $vals['cafe_open_days'] = implode(',', $days);
         $vals['cafe_hours'] = weekdays_text($days) . '|' . $in['open_time'] . '|' . $in['close_time'];
+    }
+    if (array_key_exists('social_links', $in)) {
+        $vals['social_links'] = clean_social_links($in['social_links']);
+        $vals['social_facebook'] = '';    // the old two fields are replaced by the list
+        $vals['social_instagram'] = '';
     }
     Store::transaction(function (StoreTx $tx) use ($admin, $vals) {
         $old = [];
@@ -1875,4 +2164,25 @@ function save_settings(array $admin, array $in): void
             audit_tx($tx, 'UPDATE', 'Settings', 'system_settings', null, 'Changed ' . implode(', ', array_map(fn ($k) => str_replace('_', ' ', $k), array_keys($new))), $old, $new);
         }
     });
+}
+
+/**
+ * Star or un-star a product for the customer. Starring adds a row; un-starring archives it (soft delete), so
+ * starring the same product again later adds a new row.
+ */
+function set_favorite(array $me, int $productId, bool $on): array
+{
+    Store::transaction(function (StoreTx $tx) use ($me, $productId, $on) {
+        $p = $tx->find('products', ['product_id' => $productId]);
+        if (!$p || !empty($p['archived_at'])) {
+            fail('That product is no longer on the menu.');
+        }
+        $row = live_find($tx, 'customer_favorites', ['user_id' => (int) $me['user_id'], 'product_id' => $productId]);
+        if ($on && !$row) {
+            $tx->insert('customer_favorites', ['user_id' => (int) $me['user_id'], 'product_id' => $productId, 'created_at' => now()]);
+        } elseif (!$on && $row) {
+            $tx->update('customer_favorites', ['favorite_id' => $row['favorite_id']], ['archived_at' => now()]);
+        }
+    });
+    return favorite_product_ids((int) $me['user_id']);
 }

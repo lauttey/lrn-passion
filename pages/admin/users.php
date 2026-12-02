@@ -2,7 +2,7 @@
 /**
  * Admin: Users. Admins create Staff and Admin accounts (customers sign up on their own) and can add the
  * Staff or Admin role to an existing customer. One account can hold several roles. Staff can carry scholar
- * details (batch, scholar ID, training dates). Accounts are archived, never deleted.
+ * details (batch, scholar ID, training dates). Deleting an account hides it here and keeps it in the database as inactive; to block sign-in for a while, set the status to Inactive or Suspended instead.
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('admin.users');
@@ -29,14 +29,14 @@ require ROOT_PATH . '/components/app-start.php';
 $statusTone = ['ACTIVE' => 'ok', 'INACTIVE' => 'muted', 'SUSPENDED' => 'bad'];
 $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok', 'DROPPED' => 'muted'];
 ?>
-<p class="notice" style="margin-bottom:14px"><?= icon('info') ?><span>Customers create their own accounts when they sign up. Here you add Staff and Admin accounts, or give an existing customer the Staff or Admin role. Accounts are archived, never deleted.</span></p>
+<p class="notice" style="margin-bottom:14px"><?= icon('info') ?><span>Customers create their own accounts when they sign up. Here you add Staff and Admin accounts, or give an existing customer the Staff or Admin role. Deleting an account hides it here and keeps it in the database as inactive; to block sign-in for a while, set the status to Inactive or Suspended instead.</span></p>
 <div class="toolbar" style="margin-bottom:12px">
     <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Name, e-mail or scholar ID" data-search="#users" aria-label="Search users"></div>
     <select class="select input-sm" data-filter="#users" data-key="roles" aria-label="Role">
         <option value="">All roles</option><option value="STAFF">Staff</option><option value="ADMIN">Admins</option><option value="CUSTOMER">Customers</option><option value="SCHOLAR">Scholars</option>
     </select>
     <select class="select input-sm" data-filter="#users" data-key="state" aria-label="Status">
-        <option value="current" selected>Current accounts</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="archived">Archived</option><option value="">Everyone</option>
+        <option value="current" selected>Current accounts</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="">Everyone</option>
     </select>
 </div>
 <div class="panel table-wrap">
@@ -44,7 +44,8 @@ $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok'
         <thead><tr><th>Name</th><th>Roles</th><th>Scholar</th><th>Status</th><th>Last sign-in</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
         <?php foreach ($users as $u):
-            $arch = !empty($u['archived_at']);
+            if (!empty($u['archived_at'])) { continue; }   // deleted accounts are not shown
+            $arch = false;
             $s = $u['scholar'];
             $roleKeys = $u['roles'];
             if ($s) { $roleKeys[] = 'SCHOLAR'; }
@@ -58,7 +59,7 @@ $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok'
             <td class="actions">
                 <?php if (!$arch): ?><button type="button" class="btn btn-sm" data-edit-user="<?= (int) $u['user_id'] ?>"><?= icon('edit') ?>Edit</button><?php endif; ?>
                 <?php if ((int) $u['user_id'] !== (int) $me['user_id']): ?>
-                <button type="button" class="btn btn-sm btn-ghost" data-archive-user="<?= (int) $u['user_id'] ?>" data-archive="<?= $arch ? 0 : 1 ?>" data-name="<?= e($u['name']) ?>"><?= icon($arch ? 'restore' : 'archive') ?><?= $arch ? 'Restore' : 'Archive' ?></button>
+                <button type="button" class="btn btn-sm btn-ghost is-delete" data-archive-user="<?= (int) $u['user_id'] ?>" data-archive="1" data-name="<?= e($u['name']) ?>"><?= icon('trash') ?>Delete</button>
                 <?php endif; ?>
             </td>
         </tr>

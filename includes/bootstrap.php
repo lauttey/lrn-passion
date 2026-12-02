@@ -18,6 +18,7 @@ if (DATA_SOURCE === 'mssql') {
 require ROOT_PATH . '/includes/helpers.php';
 require ROOT_PATH . '/includes/queries.php';
 require ROOT_PATH . '/includes/actions.php';
+require ROOT_PATH . '/includes/assistant.php';
 require ROOT_PATH . '/auth/auth.php';
 require ROOT_PATH . '/components/ui.php';
 

@@ -7,6 +7,25 @@
 
   const App = {};
   window.App = App;
+  // animations run only when the device allows motion (styles/motion.css follows the same setting)
+  App.motion = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  // ---------- pop-ups close with a short animation ----------
+  // Every <dialog> on the site (App.dialog, the order wizard, chat, the order pop-up…) shrinks away instead of vanishing.
+  if (window.HTMLDialogElement && App.motion) {
+    const nativeClose = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.close = function (value) {
+      if (!this.open || this.classList.contains("is-closing") || !this.isConnected) return nativeClose.call(this, value);
+      this.classList.add("is-closing");
+      setTimeout(() => { this.classList.remove("is-closing"); if (this.open) nativeClose.call(this, value); }, 150);
+    };
+    // opening it again while it is still closing: finish the close first
+    const nativeShow = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      if (this.classList.contains("is-closing")) { this.classList.remove("is-closing"); if (this.open) nativeClose.call(this); }
+      return nativeShow.call(this);
+    };
+  }
 
   App.url = (path) => (window.APP.base || "") + "/" + String(path).replace(/^\//, "");
   App.esc = (s) => String(s == null ? "" : s)
@@ -20,7 +39,7 @@
       check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="m9.5 4.5 2.5 2 2.5-2M9.5 19.5l2.5-2 2.5 2"/>',
       alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>', pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
       "chevron-left": '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', chat: '<path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/>', send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
-      star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/>', trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+      edit: '<path d="M4 20h4l10.5-10.5-4-4L4 16z"/><path d="m13 7 4 4"/>', star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/>', trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
       upload: '<path d="M12 16V4.5M7.5 9 12 4.5 16.5 9M5 19.5h14"/>', image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 16-5-5-8 8"/>',
       "chevron-up": '<path d="m5.5 14.5 6.5-6.5 6.5 6.5"/>', "chevron-down": '<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>', building: '<path d="M4.5 20.5V5l8-2v17.5M12.5 8.5l7 2v10"/><path d="M3 20.5h18"/>',
     }[name] || '<circle cx="12" cy="12" r="8"/>';
@@ -72,14 +91,79 @@
     el.className = "toast" + (type === "error" ? " toast-error" : "");
     el.setAttribute("role", type === "error" ? "alert" : "status");
     el.innerHTML = "<span>" + App.esc(message) + "</span><button class='toast-close' aria-label='Dismiss'>×</button>";
-    el.querySelector("button").onclick = () => el.remove();
+    const leave = () => { if (!App.motion) { el.remove(); return; } el.classList.add("is-leaving"); setTimeout(() => el.remove(), 200); };
+    el.querySelector("button").onclick = leave;
     box.appendChild(el);
-    setTimeout(() => el.remove(), type === "error" ? 7000 : 4200);
+    setTimeout(leave, type === "error" ? 7000 : 4200);
   };
   App.flash = (message, type) => { try { sessionStorage.setItem("passion.flash", JSON.stringify({ message, type: type || "success" })); } catch (e) { /* off */ } };
   App.reloadWith = (message) => { App.flash(message); location.reload(); };
   App.goWith = (url, message) => { App.flash(message); location.href = url; };
   App.fail = (err) => App.toast(err && err.message ? err.message : String(err), "error");
+
+  // ---------- input checks (the server applies the same rules: includes/actions.php clean_name / clean_email / clean_phone) ----------
+  // Mark a field with data-check="name|email|mobile|phone|scholar|address" (and data-label="first name" for messages).
+  // Problems show under the field when it loses focus; a form with a bad field won't submit.
+  const RULES = {
+    name: (v, label) => {
+      if (!v) return "Enter the " + label + ".";
+      if (/\d/.test(v)) return "The " + label + " can't have numbers.";
+      if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(v)) return "Use only letters, spaces, hyphens (-), apostrophes (') and periods (.).";
+      if ((v.match(/\p{L}/gu) || []).length < 2) return "The " + label + " needs at least 2 letters.";
+      return "";
+    },
+    email: (v) => (!v ? "Enter the e-mail address." : v.length > 150 || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v) ? "Enter a valid e-mail address, like name@example.com." : ""),
+    mobile: (v) => phoneProblem(v, false),
+    phone: (v) => phoneProblem(v, true),
+    scholar: (v) => (!v ? "Enter the scholar ID, like SCH-2026B-010." : !/^[A-Za-z0-9][A-Za-z0-9-]{2,29}$/.test(v) ? "Use only letters, numbers and dashes, like SCH-2026B-010." : ""),
+    address: (v) => (!v ? "Type the house number and street." : v.length < 5 || !/\p{L}/u.test(v) ? "Type the full address: house number, street and barangay." : ""),
+  };
+  function phoneProblem(v, landline) {
+    if (!v) return landline ? "Enter the phone number." : "Enter a mobile number, like 0917 555 0100.";
+    if (/[^0-9+\s().-]/.test(v) || (v.includes("+") && v.trim()[0] !== "+")) return "Use only digits, spaces and dashes (and + at the start).";
+    let d = v.replace(/\D/g, "");
+    if (d.length === 12 && d.startsWith("63")) d = "0" + d.slice(2);
+    if (/^09\d{9}$/.test(d)) return "";
+    if (landline && /^0[2-8]\d{6,9}$/.test(d)) return "";
+    return landline ? "Enter a mobile number (0917 555 0100) or a landline with its area code ((045) 123 4567)." : "Enter a mobile number with 11 digits starting with 09, like 0917 555 0100.";
+  }
+  /** Problem with one field ("" when fine). Empty optional fields (no required attribute and no data-required) are fine. */
+  App.checkField = (el) => {
+    const rule = RULES[el.dataset.check];
+    if (!rule || el.disabled) return "";
+    const v = el.value.trim();
+    if (!v && !el.required && el.dataset.required === undefined) return "";
+    return rule(v, el.dataset.label || "name");
+  };
+  function showProblem(el, msg) {
+    const field = el.closest(".field") || el.parentElement;
+    let note = field.querySelector(":scope > .field-error");
+    if (msg && !note) { note = document.createElement("small"); note.className = "field-error"; note.id = (el.id || "f" + Math.random().toString(36).slice(2)) + "-err"; field.appendChild(note); }
+    if (note) note.textContent = msg;
+    if (msg) { el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", note.id); }
+    else { el.removeAttribute("aria-invalid"); if (note) note.remove(); }
+  }
+  /** Check every [data-check] field inside root; shows the problems and returns the first one ("" when all fine). */
+  App.checkFields = (root) => {
+    let first = "";
+    let firstEl = null;
+    (root || document).querySelectorAll("[data-check]").forEach((el) => {
+      if (el.offsetParent === null && el.type !== "hidden") return;   // hidden steps don't count
+      const msg = App.checkField(el);
+      showProblem(el, msg);
+      if (msg && !first) { first = msg; firstEl = el; }
+    });
+    if (firstEl) firstEl.focus();
+    return first;
+  };
+  document.addEventListener("focusout", (e) => { if (e.target.matches && e.target.matches("[data-check]")) showProblem(e.target, App.checkField(e.target)); });
+  document.addEventListener("input", (e) => {
+    if (e.target.matches && e.target.matches("[data-check][aria-invalid]") && !App.checkField(e.target)) showProblem(e.target, "");
+  });
+  // a form with a bad field doesn't submit (runs before the page's own submit handler)
+  document.addEventListener("submit", (e) => {
+    if (e.target.querySelector("[data-check]") && App.checkFields(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 
   // ---------- dialogs ----------
   App.dialog = ({ title, wide, body, actions, autofocus, className }) => {
@@ -95,7 +179,7 @@
     (actions || []).forEach((a) => footEl.insertAdjacentHTML("beforeend", a));
     if (!actions || !actions.length) footEl.remove();
     document.body.appendChild(d);
-    const close = () => { d.close(); d.remove(); };
+    const close = () => { d.close(); setTimeout(() => d.remove(), App.motion ? 170 : 0); };
     d.querySelector("[data-close]").onclick = close;
     d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
     d.showModal();
@@ -401,6 +485,85 @@
     const fromHash = location.hash.replace(/^#tab-/, "");
     show(Array.from(buttons).some((b) => b.dataset.tab === fromHash) ? fromHash : buttons[0].dataset.tab, false);
   });
+
+  // ---------- unit fields: a faint unit ("hr", "min") right after the number in a box ----------
+  // Markup: <span class="unit-field" data-unit="hr"><input class="input" …></span>. Works for boxes added later too.
+  const measure = document.createElement("canvas").getContext("2d");
+  App.placeUnit = (input) => {
+    const wrap = input.closest(".unit-field");
+    if (!wrap) return;
+    let u = wrap.querySelector(".unit");
+    if (!u) { u = document.createElement("span"); u.className = "unit"; u.setAttribute("aria-hidden", "true"); u.textContent = wrap.dataset.unit; wrap.appendChild(u); }
+    const cs = getComputedStyle(input);
+    measure.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+    const w = measure.measureText(input.value).width;
+    u.hidden = input.value === "";
+    u.style.left = Math.min(parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + w + 5, input.clientWidth - u.offsetWidth - 4) + "px";
+  };
+  document.addEventListener("input", (e) => { if (e.target.closest && e.target.closest(".unit-field")) App.placeUnit(e.target); });
+  const placeAll = (root) => root.querySelectorAll && root.querySelectorAll(".unit-field > input").forEach(App.placeUnit);
+  new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) requestAnimationFrame(() => placeAll(n)); })))
+    .observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => placeAll(document));
+
+  // ---------- motion: leaving a page, scroll reveal, counting numbers ----------
+  if (App.motion) {
+    // Browsers without page transitions fade the page out briefly before going to another page of the site.
+    const hasPageTransitions = "onpagereveal" in window;
+    document.addEventListener("click", (e) => {
+      if (hasPageTransitions || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest("a[href]");
+      if (!a || a.target || a.hasAttribute("download") || a.dataset.noLeave !== undefined) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;   // other sites, and #links on this page
+      e.preventDefault();
+      document.body.classList.add("is-leaving");
+      setTimeout(() => { location.href = url.href; }, 130);
+    });
+    window.addEventListener("pageshow", () => document.body.classList.remove("is-leaving"));   // coming back with the Back button
+
+    document.addEventListener("DOMContentLoaded", () => {
+      // phone menu: links cascade in one after another
+      document.querySelectorAll(".sidenav .navlink").forEach((l, i) => l.style.setProperty("--i", Math.min(i, 10)));
+
+      // landing page: sections and cards float up as they scroll into view
+      if (document.body.classList.contains("pub") && "IntersectionObserver" in window) {
+        const groups = ["[data-reveal]", ".hs:not(.hs-carousel) .hs-head", ".hs .pcard", ".ev-card", ".ev-timeline li", ".ev-banner", ".steps > li", ".steps-intro",
+          ".about-text", ".about-photo", ".about-stats > div", ".photo-tile", ".gallery figure", ".hs-reviews blockquote", ".hs-reviews figure", ".visit-text", ".visit-map", ".steps-cta"];
+        const io = new IntersectionObserver((entries) => entries.forEach((en) => {
+          if (en.isIntersecting) { en.target.classList.add("is-in"); io.unobserve(en.target); }
+        }), { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+        document.querySelectorAll(groups.join(",")).forEach((el) => {
+          if (el.getBoundingClientRect().top < window.innerHeight * 0.9) return;   // already on screen: leave it
+          const siblings = Array.from(el.parentElement.children);
+          el.style.setProperty("--i", Math.min(siblings.indexOf(el), 6));
+          el.classList.add("reveal");
+          io.observe(el);
+        });
+      }
+
+      // dashboards: numbers count up to their value (₱12,345.00, 87.4, 28…)
+      document.querySelectorAll(".stat-value, .kpi-value").forEach((el) => {
+        if (el.children.length > 1) return;
+        const m = el.textContent.trim().match(/^([^\d-]*)(-?[\d,]+(?:\.\d+)?)(.*)$/);
+        if (!m) return;
+        const target = Number(m[2].replace(/,/g, ""));
+        if (!isFinite(target) || target === 0) return;
+        const decimals = (m[2].split(".")[1] || "").length;
+        const commas = m[2].includes(",");
+        const fmt = (v) => m[1] + (commas ? v.toLocaleString("en-PH", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : v.toFixed(decimals)) + m[3];
+        const t0 = performance.now();
+        const dur = 700;
+        const tick = (now) => {
+          const k = Math.min(1, (now - t0) / dur);
+          el.textContent = fmt(target * (1 - Math.pow(1 - k, 3)));
+          if (k < 1) requestAnimationFrame(tick);
+        };
+        el.textContent = fmt(0);
+        requestAnimationFrame(tick);
+      });
+    });
+  }
 
   // ---------- flashes ----------
   document.addEventListener("DOMContentLoaded", () => {

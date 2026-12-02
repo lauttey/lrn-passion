@@ -15,13 +15,7 @@ foreach ($all as $p) {
     $byCat[(int) $p['category_id']][] = $p;
 }
 $live = array_values(array_filter($cats, fn ($c) => empty($c['archived_at'])));
-$archivedCats = array_values(array_filter($cats, fn ($c) => !empty($c['archived_at'])));
-$archivedProducts = array_values(array_filter($all, fn ($p) => $p['is_archived'] && !$p['category_archived']));
-$groups = [];
-foreach (sort_by(live_rows('addon_groups'), 'sort_order') as $g) {
-    $groups[] = ['id' => (int) $g['addon_group_id'], 'name' => $g['group_name'], 'required' => (int) $g['is_required'] === 1, 'type' => $g['selection_type'],
-        'options' => array_map(fn ($a) => $a['addon_name'] . ((float) $a['price'] ? ' +' . money_short($a['price']) : ''), sort_by(rows_where('addons', 'addon_group_id', $g['addon_group_id']), 'sort_order'))];
-}
+$groups = addon_groups_admin();   // with their choices; edited from the product pop-up
 $products = [];
 foreach ($all as $p) {
     $products[(int) $p['product_id']] = [
@@ -41,7 +35,8 @@ function manage_tools(array $p): string
         . '<label class="switch" title="Switch off when it can\'t be sold today"><input type="checkbox" data-available="' . (int) $p['product_id'] . '"' . ((int) $p['is_available'] ? ' checked' : '') . '><span class="track"></span><span>On today</span></label>'
         . '<span class="grow"></span>'
         . '<button type="button" class="icon-btn' . ($feat ? ' star-on' : '') . '" data-feature="' . (int) $p['product_id'] . '" aria-pressed="' . ($feat ? 'true' : 'false') . '" title="' . ($feat ? 'Featured. Click to stop featuring' : 'Feature on the home page and the Order page') . '">' . icon('star') . '</button>'
-        . '<button type="button" class="icon-btn" data-edit-product="' . (int) $p['product_id'] . '" title="Edit or archive ' . e($p['product_name']) . '">' . icon('edit') . '</button>'
+        . '<button type="button" class="icon-btn" data-edit-product="' . (int) $p['product_id'] . '" title="Edit ' . e($p['product_name']) . '">' . icon('edit') . '</button>'
+        . '<button type="button" class="icon-btn is-delete" data-archive-product="' . (int) $p['product_id'] . '" data-name="' . e($p['product_name']) . '" title="Delete ' . e($p['product_name']) . '" aria-label="Delete ' . e($p['product_name']) . '">' . icon('trash') . '</button>'
         . '</div>';
 }
 
@@ -73,7 +68,7 @@ require ROOT_PATH . '/components/app-start.php';
             <button type="button" class="icon-btn" data-move-cat="<?= (int) $c['category_id'] ?>" data-dir="-1" title="Move up"<?= $i === 0 ? ' disabled' : '' ?>><?= icon('chevron-up') ?></button>
             <button type="button" class="icon-btn" data-move-cat="<?= (int) $c['category_id'] ?>" data-dir="1" title="Move down"<?= $i === count($live) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
             <button type="button" class="icon-btn" data-edit-cat="<?= (int) $c['category_id'] ?>" title="Rename"><?= icon('edit') ?></button>
-            <button type="button" class="icon-btn" data-archive-cat="<?= (int) $c['category_id'] ?>" data-name="<?= e($c['category_name']) ?>" data-count="<?= count($list) ?>" title="Archive the category"><?= icon('archive') ?></button>
+            <button type="button" class="icon-btn is-delete" data-archive-cat="<?= (int) $c['category_id'] ?>" data-name="<?= e($c['category_name']) ?>" data-count="<?= count($list) ?>" title="Delete the category"><?= icon('trash') ?></button>
         </div>
     </div>
     <div class="pgrid">
@@ -85,19 +80,4 @@ require ROOT_PATH . '/components/app-start.php';
 </section>
 <?php endforeach; ?>
 
-<?php if ($archivedCats || $archivedProducts): ?>
-<details class="panel archived-box section-gap">
-    <summary class="panel-head"><h2><?= icon('archive') ?>Archived</h2><span class="muted small"><?= count($archivedCats) ?> categories · <?= count($archivedProducts) ?> products · nothing is deleted</span></summary>
-    <div class="panel-body mini-list">
-        <?php foreach ($archivedCats as $c): ?>
-        <div class="mini-item is-archived"><span class="mini-thumb"><?= icon('layers') ?></span><div class="grow"><strong><?= e($c['category_name']) ?></strong><small>Category · <?= count($byCat[(int) $c['category_id']] ?? []) ?> products inside</small></div>
-            <button type="button" class="btn btn-sm" data-restore="categories" data-id="<?= (int) $c['category_id'] ?>"><?= icon('restore') ?>Restore</button></div>
-        <?php endforeach; ?>
-        <?php foreach ($archivedProducts as $p): ?>
-        <div class="mini-item is-archived"><span class="mini-thumb contain"><img src="<?= e(url(product_image($p))) ?>" alt=""></span><div class="grow"><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= money_short($p['base_price']) ?></small></div>
-            <button type="button" class="btn btn-sm" data-restore="products" data-id="<?= (int) $p['product_id'] ?>"><?= icon('restore') ?>Restore</button></div>
-        <?php endforeach; ?>
-    </div>
-</details>
-<?php endif; ?>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

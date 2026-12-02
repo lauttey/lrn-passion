@@ -5,7 +5,7 @@
  */
 
 const SECTION_ANCHORS = ['CAROUSEL' => 'top', 'FEATURED' => 'featured', 'MENU' => 'menu', 'ABOUT' => 'about',
-    'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery'];
+    'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery', 'STEPS' => 'how-to-order'];
 
 /** Link for ordering a product: sign in first for guests. */
 function order_link(?int $productId = null): string
@@ -29,6 +29,13 @@ function site_link(string $link): string
         return order_link() . ($hash && !str_contains(order_link(), 'login.php') ? $hash : '');
     }
     return url($link);
+}
+
+/** Opens links to other websites in a new tab (keeps visitors on the café's page). */
+function ext_attrs(string $link): string
+{
+    $host = parse_url($link, PHP_URL_HOST);
+    return $host && strcasecmp($host, $_SERVER['HTTP_HOST'] ?? '') !== 0 ? ' target="_blank" rel="noopener"' : '';
 }
 
 function youtube_id(?string $url): ?string
@@ -104,7 +111,7 @@ function section_carousel(array $s, string $tpl, array $set): void
                     <?php if ($btns): ?>
                     <div class="slide-btns">
                         <?php foreach ($btns as $b): ?>
-                        <a class="btn btn-lg slide-btn-<?= strtolower($b['button_style']) ?>" href="<?= e(site_link($b['link_url'])) ?>"><?= e($b['label']) ?></a>
+                        <a class="btn btn-lg slide-btn-<?= strtolower($b['button_style']) ?>" href="<?= e(site_link($b['link_url'])) ?>"<?= ext_attrs((string) $b['link_url']) ?>><?= e($b['label']) ?></a>
                         <?php endforeach; ?>
                     </div>
                     <?php endif; ?>
@@ -265,10 +272,60 @@ function section_about(array $s, string $tpl, array $set): void
     <?php
 }
 
+// ───────────── how to order ─────────────
+function section_steps(array $s, string $tpl, array $set): void
+{
+    $steps = array_values(array_filter($set['steps'] ?? [], fn ($st) => trim((string) ($st['title'] ?? '')) !== ''));
+    if (!$steps) {
+        return;
+    }
+    $label = trim((string) ($set['button_label'] ?? ''));
+    $button = $label !== '' ? '<a class="btn btn-primary btn-lg" href="' . e(order_link()) . '">' . e($label) . icon('arrow-right') . '</a>' : '';
+    ?>
+    <section class="hs hs-steps tpl-<?= e($tpl) ?>" id="how-to-order">
+        <div class="hs-inner">
+            <?php if ($tpl === 'list'): ?>
+            <div class="steps-split">
+                <div class="steps-intro">
+                    <?php if ($s['heading']): ?><h2><?= e($s['heading']) ?></h2><?php endif; ?>
+                    <?php if ($s['subheading']): ?><p><?= e($s['subheading']) ?></p><?php endif; ?>
+                    <?= $button ?>
+                </div>
+                <ol class="steps steps-list">
+                    <?php foreach ($steps as $i => $st): ?>
+                    <li><span class="step-num" aria-hidden="true"><?= $i + 1 ?></span><span class="step-icon"><?= icon($st['icon'] ?? 'check') ?></span>
+                        <div><h3><?= e($st['title']) ?></h3><?php if (!empty($st['text'])): ?><p><?= e($st['text']) ?></p><?php endif; ?></div></li>
+                    <?php endforeach; ?>
+                </ol>
+            </div>
+            <?php else: ?>
+            <?php section_head($s); ?>
+            <ol class="steps steps-<?= e($tpl) ?>" style="--n:<?= count($steps) ?>">
+                <?php foreach ($steps as $i => $st): ?>
+                <li>
+                    <div class="step-top"><span class="step-icon"><?= icon($st['icon'] ?? 'check') ?></span><span class="step-num"><span class="sr-only">Step </span><?= $i + 1 ?></span></div>
+                    <h3><?= e($st['title']) ?></h3>
+                    <?php if (!empty($st['text'])): ?><p><?= e($st['text']) ?></p><?php endif; ?>
+                </li>
+                <?php endforeach; ?>
+            </ol>
+            <?php if ($button): ?><div class="steps-cta"><?= $button ?></div><?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
 // ───────────── events ─────────────
 function section_events(array $s, string $tpl, array $set): void
 {
     $events = site_events(true);
+    // optional: also list the most recent past events (news), newest first, after the upcoming ones
+    if (!empty($set['show_past'])) {
+        $past = array_filter(site_events(false), fn ($e) => (int) $e['is_visible'] && ($e['ends_at'] ?? $e['starts_at']) < now());
+        $past = array_slice(array_reverse(array_values($past)), 0, max(1, min(12, (int) ($set['past_count'] ?? 6))));
+        $events = array_merge($events, array_map(fn ($e) => $e + ['is_past' => true], $past));
+    }
     ?>
     <section class="hs hs-events tpl-<?= e($tpl) ?>" id="events">
         <div class="hs-inner">
@@ -278,10 +335,10 @@ function section_events(array $s, string $tpl, array $set): void
             <?php elseif ($tpl === 'timeline'): ?>
                 <ol class="ev-timeline">
                     <?php foreach ($events as $ev): ?>
-                    <li>
+                    <li class="<?= !empty($ev['is_past']) ? 'is-past' : '' ?>">
                         <span class="ev-date"><strong><?= e(fmt_date($ev['starts_at'], 'j')) ?></strong><?= e(fmt_date($ev['starts_at'], 'M')) ?></span>
                         <div><h3><?= e($ev['title']) ?></h3><p class="ev-when"><?= e(event_when($ev)) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?></p><p><?= e($ev['description']) ?></p>
-                        <?php if ($ev['button_label']): ?><a class="link-btn" href="<?= e(site_link($ev['button_link'])) ?>"><?= e($ev['button_label']) ?> →</a><?php endif; ?></div>
+                        <?php if ($ev['button_label']): ?><a class="link-btn" href="<?= e(site_link($ev['button_link'])) ?>"<?= ext_attrs((string) $ev['button_link']) ?>><?= e($ev['button_label']) ?> →</a><?php endif; ?></div>
                     </li>
                     <?php endforeach; ?>
                 </ol>
@@ -292,18 +349,19 @@ function section_events(array $s, string $tpl, array $set): void
                 <div class="ev-banner">
                     <?php if ($first['image_path']): ?><img src="<?= e(url($first['image_path'])) ?>" alt="" loading="lazy"><?php endif; ?>
                     <div><p class="ev-when"><?= e(event_when($first)) ?></p><h3><?= e($first['title']) ?></h3><p><?= e($first['description']) ?></p>
-                        <?php if ($first['button_label']): ?><a class="btn btn-primary" href="<?= e(site_link($first['button_link'])) ?>"><?= e($first['button_label']) ?></a><?php endif; ?></div>
+                        <?php if ($first['button_label']): ?><a class="btn btn-primary" href="<?= e(site_link($first['button_link'])) ?>"<?= ext_attrs((string) $first['button_link']) ?>><?= e($first['button_label']) ?></a><?php endif; ?></div>
                 </div>
                 <?php } ?>
                 <div class="ev-cards">
                     <?php foreach ($list as $ev): ?>
-                    <article class="ev-card">
+                    <article class="ev-card<?= !empty($ev['is_past']) ? ' is-past' : '' ?>">
                         <?php if ($ev['image_path']): ?><div class="ev-photo"><img src="<?= e(url($ev['image_path'])) ?>" alt="" loading="lazy"><span class="ev-badge"><strong><?= e(fmt_date($ev['starts_at'], 'j')) ?></strong><?= e(fmt_date($ev['starts_at'], 'M')) ?></span></div><?php endif; ?>
                         <div class="ev-body">
+                            <?php if (!empty($ev['is_past'])): ?><span class="ev-past">Past event</span><?php endif; ?>
                             <h3><?= e($ev['title']) ?></h3>
                             <p class="ev-when"><?= e(event_when($ev)) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?></p>
                             <p><?= e($ev['description']) ?></p>
-                            <?php if ($ev['button_label']): ?><a class="btn btn-sm btn-primary" href="<?= e(site_link($ev['button_link'])) ?>"><?= e($ev['button_label']) ?></a><?php endif; ?>
+                            <?php if ($ev['button_label']): ?><a class="btn btn-sm btn-primary" href="<?= e(site_link($ev['button_link'])) ?>"<?= ext_attrs((string) $ev['button_link']) ?>><?= e($ev['button_label']) ?></a><?php endif; ?>
                         </div>
                     </article>
                     <?php endforeach; ?>
@@ -318,6 +376,9 @@ function event_when(array $ev): string
 {
     $s = strtotime($ev['starts_at']);
     $e = $ev['ends_at'] ? strtotime($ev['ends_at']) : null;
+    if (!$e && date('H:i', $s) === '00:00') {
+        return date('D, M j, Y', $s);   // a date without a time (for example news of a past event)
+    }
     if (!$e) {
         return date('D, M j · g:i A', $s);
     }

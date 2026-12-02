@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Admin menu: categories (add, rename, reorder, archive, restore) and products
-   (add, edit with photo, sizes, add-ons and stock settings, archive, restore),
+   Admin menu: categories (add, rename, reorder, delete) and products
+   (add, edit with photo, sizes, add-ons and stock settings, delete),
    plus the On today switch and the Featured star.
    ========================================================================== */
 (function () {
@@ -39,7 +39,76 @@
   };
   const sizeRow = (s) => "<div class='size-row'><input class='input' data-size-name maxlength='30' placeholder='e.g. 16 oz' value='" + App.esc(s ? s.size_name : "") + "' aria-label='Size name'>" +
     "<input class='input' data-size-add type='number' step='1' min='0' placeholder='+ ₱0' value='" + (s && s.price_adjustment ? s.price_adjustment : "") + "' aria-label='Price added for this size'>" +
-    "<button type='button' class='icon-btn' data-size-x aria-label='Remove this size'>" + App.icon("x") + "</button></div>";
+    "<button type='button' class='icon-btn is-delete' data-size-x aria-label='Remove this size' title='Remove this size'>" + App.icon("trash") + "</button></div>";
+
+  // ---------- add-on groups (shared by products) ----------
+  const groupRows = (ticked) => P.groups.map((g) =>
+    "<div class='pe-group-row'><label class='check pe-group'><input type='checkbox' name='addon_group_ids' value='" + g.id + "'" + (ticked.includes(g.id) ? " checked" : "") + "><span><strong>" + App.esc(g.name) +
+    (g.required ? " <em>required</em>" : "") + "</strong><small>" + App.esc(g.options.join(", ") || "No choices yet") + " · " + (g.type === "MULTIPLE" ? "pick several" : "pick one") +
+    (g.uses ? " · used by " + g.uses + " product" + (g.uses === 1 ? "" : "s") : "") + "</small></span></label>" +
+    "<button type='button' class='icon-btn' data-group-edit='" + g.id + "' title='Edit " + App.esc(g.name) + " and its choices' aria-label='Edit " + App.esc(g.name) + "'>" + App.icon("edit") + "</button>" +
+    "<button type='button' class='icon-btn is-delete' data-group-del='" + g.id + "' title='Delete the " + App.esc(g.name) + " group' aria-label='Delete the " + App.esc(g.name) + " group'>" + App.icon("trash") + "</button></div>").join("") ||
+    "<p class='muted small'>No add-on groups yet. Make one with New add-on group.</p>";
+  const choiceRow = (c) => "<div class='choice-row' data-choice='" + (c ? c.id : 0) + "'><input class='input' data-c-name maxlength='60' placeholder='e.g. Oat milk' value='" + App.esc(c ? c.name : "") + "' aria-label='Choice name'>" +
+    "<input class='input' data-c-price type='number' min='0' step='0.01' inputmode='decimal' placeholder='+ ₱0' value='" + (c && c.price ? c.price : "") + "' aria-label='Price added'>" +
+    "<label class='switch' title='Can be chosen today'><input type='checkbox' data-c-on" + (!c || c.available ? " checked" : "") + "><span class='track'></span><span class='sr-only'>Available today</span></label>" +
+    "<button type='button' class='icon-btn is-delete' data-c-x title='Delete this choice' aria-label='Delete this choice'>" + App.icon("trash") + "</button></div>";
+
+  // create (g = null) or edit a group with its choices; onSaved(groupId) after saving
+  function groupDialog(g, onSaved) {
+    const isNew = !g;
+    g = g || { id: 0, name: "", type: "SINGLE", required: false, max: null, uses: 0, choices: [] };
+    const dlg = App.dialog({
+      title: isNew ? "New add-on group" : "Edit " + g.name, autofocus: isNew,
+      body: (g.uses > 1 ? "<p class='notice' style='margin-bottom:12px'>" + App.icon("info") + "<span>" + g.uses + " products use this group. Changes here apply to all of them. For choices only this product offers, make a new group.</span></p>" : "") +
+        "<div class='field'><label for='ag-name'>Group name</label><input class='input' id='ag-name' name='group_name' maxlength='60' required value='" + App.esc(g.name) + "' placeholder='e.g. Milk, Syrups, Toppings'></div>" +
+        "<div class='form-grid' style='margin-top:12px'><div class='field'><span class='label'>Customers can</span><div class='segmented' role='radiogroup' aria-label='How many choices'>" +
+        "<label><input type='radio' name='selection_type' value='SINGLE'" + (g.type !== "MULTIPLE" ? " checked" : "") + "><span>Pick one</span></label>" +
+        "<label><input type='radio' name='selection_type' value='MULTIPLE'" + (g.type === "MULTIPLE" ? " checked" : "") + "><span>Pick several</span></label></div></div>" +
+        "<div class='field' data-max-field><label for='ag-max'>Most choices <span class='faint'>(empty = no limit)</span></label><input class='input' id='ag-max' name='max_selections' type='number' min='1' step='1' value='" + (g.max || "") + "'></div></div>" +
+        "<label class='check' style='margin-top:12px'><input type='checkbox' name='is_required' data-single" + (g.required ? " checked" : "") + "><span>Customers must choose (required)</span></label>" +
+        "<h3 class='pe-h'>Choices <small>Name, price added to the item, and whether it can be chosen today</small></h3>" +
+        "<div class='choice-rows' data-choices>" + (g.choices.length ? g.choices.map(choiceRow).join("") : choiceRow(null)) + "</div>" +
+        "<button type='button' class='btn btn-sm btn-ghost' data-c-add>" + App.icon("plus") + "Add a choice</button>" +
+        "<p class='form-error'></p>",
+      actions: ["<button type='button' class='btn' data-x>Cancel</button>", "<button type='submit' class='btn btn-primary'>" + (isNew ? "Add group" : "Save group") + "</button>"],
+    });
+    const f = dlg.form;
+    const list = f.querySelector("[data-choices]");
+    const err = dlg.body.querySelector(".form-error");
+    dlg.foot.querySelector("[data-x]").onclick = dlg.close;
+    const syncType = () => { f.querySelector("[data-max-field]").hidden = (f.querySelector("[name=selection_type]:checked") || {}).value !== "MULTIPLE"; };
+    f.querySelectorAll("[name=selection_type]").forEach((r) => r.addEventListener("change", syncType));
+    syncType();
+    f.querySelector("[data-c-add]").addEventListener("click", () => { list.insertAdjacentHTML("beforeend", choiceRow(null)); list.lastElementChild.querySelector("[data-c-name]").focus(); });
+    list.addEventListener("click", async (e) => {
+      const x = e.target.closest("[data-c-x]");
+      if (!x) return;
+      const row = x.closest(".choice-row");
+      const name = row.querySelector("[data-c-name]").value.trim();
+      if (!(await App.confirm({ title: "Are you sure you want to delete " + (name ? "the choice " + name : "this choice") + "?", text: "It's taken off the group when you save. Past orders keep it, and the database keeps it as inactive. To hide it for today only, switch it off instead.", confirm: "Delete choice", danger: true }))) return;
+      row.remove();
+    });
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      const options = [...list.querySelectorAll(".choice-row")].map((r) => ({
+        addon_id: Number(r.dataset.choice), addon_name: r.querySelector("[data-c-name]").value.trim(), price: r.querySelector("[data-c-price]").value, is_available: r.querySelector("[data-c-on]").checked ? 1 : 0,
+      })).filter((o) => o.addon_name || o.price);
+      const bad = options.find((o) => !o.addon_name);
+      if (bad) { err.textContent = "Every choice needs a name (one has only a price)."; return; }
+      const d = App.formData(f);
+      App.busy(f.querySelector("[type=submit]"), async () => {
+        try {
+          const r = await api({ action: "save_addon_group", addon_group_id: g.id, group_name: d.group_name, selection_type: d.selection_type, is_required: d.is_required ? 1 : 0, max_selections: d.max_selections || "", options });
+          P.groups = r.groups;
+          dlg.close();
+          App.toast((isNew ? "Added the add-on group " : "Saved ") + d.group_name.trim() + ".");
+          if (onSaved) onSaved(r.addon_group_id);
+        } catch (ex) { err.textContent = ex.message; }
+      });
+    };
+  }
 
   function productDialog(p, catId) {
     const isNew = !p;
@@ -63,20 +132,21 @@
       "<div class='media-grid pe-lib' data-pe-libgrid hidden></div>" +
       "<h3 class='pe-h'>Sizes <small>Optional. The first size is the default; its price add-on is usually ₱0.</small></h3><div class='sizes-editor' data-sizes>" + p.sizes.map(sizeRow).join("") + "</div>" +
       "<button type='button' class='btn btn-sm btn-ghost' data-size-add-row>" + App.icon("plus") + "Add a size</button>" +
-      "<h3 class='pe-h'>Add-ons <small>Choice groups shown when ordering</small></h3><div class='pe-groups'>" +
-      P.groups.map((g) => "<label class='check pe-group'><input type='checkbox' name='addon_group_ids' value='" + g.id + "'" + (p.addon_group_ids.includes(g.id) ? " checked" : "") + "><span><strong>" + App.esc(g.name) + (g.required ? " <em>required</em>" : "") + "</strong><small>" + App.esc(g.options.join(", ")) + "</small></span></label>").join("") + "</div>" +
+      "<h3 class='pe-h'>Add-ons <small>Tick the groups of choices this product offers. Edit a group to add or change its choices.</small></h3>" +
+      "<div class='pe-groups' data-groups>" + groupRows(p.addon_group_ids) + "</div>" +
+      "<button type='button' class='btn btn-sm btn-ghost' data-group-new>" + App.icon("plus") + "New add-on group</button>" +
       "<h3 class='pe-h'>Stock</h3><div class='choices' style='grid-template-columns:repeat(2,minmax(0,1fr))'>" +
       "<label class='choice'><input type='radio' name='stock_mode' value='BATCHES'" + (p.stock_mode !== "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("snow") + "<span class='choice-title'>Baked in batches</span><span class='choice-sub'>Counted in Inventory, with expiry dates</span></span></label>" +
       "<label class='choice'><input type='radio' name='stock_mode' value='MADE_TO_ORDER'" + (p.stock_mode === "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("check") + "<span class='choice-title'>Made to order</span><span class='choice-sub'>Drinks and dishes, no stock count</span></span></label></div>" +
       "<div class='form-grid pe-batch' data-batch-fields style='margin-top:12px;grid-template-columns:repeat(4,minmax(0,1fr))'>" +
       "<div class='field'><label for='pe-fz'>Days frozen</label><input class='input' id='pe-fz' name='frozen_shelf_days' type='number' min='0' value='" + val(p.frozen_shelf_days) + "' placeholder='Not frozen'></div>" +
-      "<div class='field'><label for='pe-rh'>Hours ready</label><input class='input' id='pe-rh' name='ready_shelf_hours' type='number' min='1' value='" + val(p.ready_shelf_hours) + "'></div>" +
-      "<div class='field'><label for='pe-bm'>Bake minutes</label><input class='input' id='pe-bm' name='bake_minutes' type='number' min='0' value='" + val(p.bake_minutes) + "'></div>" +
+      "<div class='field'><label for='pe-rh'>Product life span (hours)</label><span class='unit-field' data-unit='hr'><input class='input' id='pe-rh' name='ready_shelf_hours' type='number' min='1' step='1' inputmode='numeric' placeholder='24' value='" + val(p.ready_shelf_hours) + "'></span></div>" +
+      "<div class='field'><label for='pe-bm'>Bake minutes</label><span class='unit-field' data-unit='min'><input class='input' id='pe-bm' name='bake_minutes' type='number' min='0' step='1' inputmode='numeric' value='" + val(p.bake_minutes) + "'></span></div>" +
       "<div class='field'><label for='pe-low'>Low below</label><input class='input' id='pe-low' name='low_stock_level' type='number' min='0' value='" + val(p.low_stock_level) + "'></div>" +
-      "<p class='help span-2' style='grid-column:1/-1'>Days frozen: leave empty if it is never frozen. Bake minutes: how much longer customers wait when only frozen stock is left.</p></div>" +
+      "<p class='help span-2' style='grid-column:1/-1'>Days frozen: leave empty if it is never frozen. Product life span: how many hours a baked batch can still be sold; it expires after that and can't be sold (24 if empty). Bake minutes: how much longer customers wait when only frozen stock is left. Low below: warn staff when ready pieces drop under this number.</p></div>" +
       "<p class='form-error'></p>";
     const dlg = App.dialog({ title: isNew ? "Add a product" : "Edit " + p.product_name, wide: true, body, autofocus: isNew,
-      actions: [isNew ? "" : "<button type='button' class='btn btn-ghost' data-archive-product='" + p.product_id + "' data-name='" + App.esc(p.product_name) + "' style='margin-right:auto'>" + App.icon("trash") + "Archive product</button>",
+      actions: [isNew ? "" : "<button type='button' class='btn btn-ghost' data-archive-product='" + p.product_id + "' data-name='" + App.esc(p.product_name) + "' style='margin-right:auto'>" + App.icon("trash") + "Delete product</button>",
         "<button type='button' class='btn' data-x>Cancel</button>", "<button type='submit' class='btn btn-primary'>" + (isNew ? "Add product" : "Save changes") + "</button>"].filter(Boolean) });
     const f = dlg.form;
     const img = f.querySelector("[data-pe-img]");
@@ -112,7 +182,31 @@
     // sizes
     const sizes = f.querySelector("[data-sizes]");
     f.querySelector("[data-size-add-row]").addEventListener("click", () => { sizes.insertAdjacentHTML("beforeend", sizeRow(null)); sizes.lastElementChild.querySelector("input").focus(); });
-    sizes.addEventListener("click", (e) => { const x = e.target.closest("[data-size-x]"); if (x) x.closest(".size-row").remove(); });
+    sizes.addEventListener("click", async (e) => {
+      const x = e.target.closest("[data-size-x]");
+      if (!x) return;
+      const row = x.closest(".size-row");
+      const name = row.querySelector("[data-size-name]").value.trim();
+      if (!(await App.confirm({ title: "Are you sure you want to delete " + (name ? "the " + name + " size" : "this size") + "?", text: "It's taken off the product when you save. Past orders keep it, and the database keeps it as inactive.", confirm: "Delete size", danger: true }))) return;
+      row.remove();
+    });
+
+    // add-on groups: create, edit or delete a group without leaving the product
+    const groupsBox = f.querySelector("[data-groups]");
+    const ticked = () => [...groupsBox.querySelectorAll("[name=addon_group_ids]:checked")].map((c) => Number(c.value));
+    const redraw = (alsoTick) => { const t = ticked(); if (alsoTick) t.push(alsoTick); groupsBox.innerHTML = groupRows(t); };
+    f.querySelector("[data-group-new]").addEventListener("click", () => groupDialog(null, (id) => redraw(id)));
+    groupsBox.addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-group-edit]");
+      if (ed) { groupDialog(P.groups.find((x) => x.id === Number(ed.dataset.groupEdit)), () => redraw()); return; }
+      const del = e.target.closest("[data-group-del]");
+      if (!del) return;
+      const g = P.groups.find((x) => x.id === Number(del.dataset.groupDel));
+      if (!(await App.confirm({ title: "Are you sure you want to delete the " + g.name + " add-on group?",
+        text: (g.uses ? "It's taken off the " + g.uses + " product" + (g.uses === 1 ? "" : "s") + " that use it. " : "") + "Past orders keep their add-ons, and the database keeps the group as inactive.", confirm: "Delete group", danger: true }))) return;
+      try { const r = await api({ action: "archive_addon_group", addon_group_id: g.id }); P.groups = r.groups; redraw(); App.toast("Deleted the add-on group " + r.name + "."); }
+      catch (ex) { App.fail(ex); }
+    });
 
     // product code suggestion
     const sku = f.querySelector("[name=sku]");
@@ -142,25 +236,22 @@
 
   // ---------- clicks ----------
   document.addEventListener("click", async (e) => {
-    const t = e.target.closest("[data-add-category], [data-edit-cat], [data-move-cat], [data-archive-cat], [data-add-product], [data-edit-product], [data-archive-product], [data-restore], [data-feature]");
+    const t = e.target.closest("[data-add-category], [data-edit-cat], [data-move-cat], [data-archive-cat], [data-add-product], [data-edit-product], [data-archive-product], [data-feature]");
     if (!t) return;
     try {
       if (t.matches("[data-add-category]")) categoryDialog(null);
       else if (t.dataset.editCat) categoryDialog(P.categories.find((c) => c.id === Number(t.dataset.editCat)));
       else if (t.dataset.moveCat) { await api({ action: "move_category", category_id: Number(t.dataset.moveCat), dir: Number(t.dataset.dir) }); reloadAt("cat" + t.dataset.moveCat); }
       else if (t.dataset.archiveCat) {
-        if (!(await App.confirm({ title: "Archive " + t.dataset.name + "?", text: "The category and its " + t.dataset.count + " products leave the menu, the POS and the home page. Nothing is deleted; restore it from Archived at the bottom.", confirm: "Archive category", danger: true }))) return;
-        await api({ action: "archive", table: "categories", id: Number(t.dataset.archiveCat), archive: 1 }); reloadAt("", t.dataset.name + " was archived.");
+        if (!(await App.confirm({ title: "Are you sure you want to delete the " + t.dataset.name + " category?", text: "The category and its " + t.dataset.count + " products disappear from the menu, the POS and the home page. Past orders keep them, and the database keeps them as inactive. To bring it back, add it again; it gets a new ID. To hide something for a while instead, switch it off.", confirm: "Delete category", danger: true }))) return;
+        await api({ action: "archive", table: "categories", id: Number(t.dataset.archiveCat), archive: 1 }); reloadAt("", t.dataset.name + " was deleted.");
       } else if (t.dataset.addProduct) productDialog(null, t.dataset.addProduct);
       else if (t.dataset.editProduct) productDialog(P.products[t.dataset.editProduct]);
       else if (t.dataset.archiveProduct) {
         const open = t.closest("dialog");
         if (open) { open.close(); open.remove(); }
-        if (!(await App.confirm({ title: "Archive " + t.dataset.name + "?", text: "It leaves the menu, the POS and the featured list. Past orders keep it. Restore it any time from Archived.", confirm: "Archive product", danger: true }))) return;
-        await api({ action: "archive", table: "products", id: Number(t.dataset.archiveProduct), archive: 1 }); reloadAt("", t.dataset.name + " was archived.");
-      } else if (t.dataset.restore) {
-        const r = await api({ action: "archive", table: t.dataset.restore, id: Number(t.dataset.id), archive: 0 });
-        reloadAt(t.dataset.restore === "products" ? "p" + t.dataset.id : "cat" + t.dataset.id, r.name + " is back on the menu.");
+        if (!(await App.confirm({ title: "Are you sure you want to delete " + t.dataset.name + "?", text: "It disappears from the menu, the POS and the featured list. Past orders keep it, and the database keeps it as inactive. To take it off the menu for a while instead, use Switch off.", confirm: "Delete product", danger: true }))) return;
+        await api({ action: "archive", table: "products", id: Number(t.dataset.archiveProduct), archive: 1 }); reloadAt("", t.dataset.name + " was deleted.");
       } else if (t.dataset.feature) {
         const on = t.getAttribute("aria-pressed") !== "true";
         await api({ action: "featured", product_id: Number(t.dataset.feature), on: on ? 1 : 0 });

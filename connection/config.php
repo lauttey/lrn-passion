@@ -40,6 +40,15 @@ $PAYMONGO_CONFIG = [
     'api_base'       => 'https://api.paymongo.com/v1',
 ];
 
+// AI assistant (the chat bubble), answered by Groq. Leave the key empty here; put it in config_staging.php
+// as $ASSISTANT_CONFIG['groq_api_key'] = 'gsk_...'; While it is empty the chat bubble is hidden.
+// model: any Groq chat model that supports tool use. If the Groq account can't use it, the backups are tried in order.
+$ASSISTANT_CONFIG = [
+    'groq_api_key'  => '',
+    'model'         => 'openai/gpt-oss-20b',
+    'backup_models' => ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'],
+];
+
 // Local settings: config_staging.php (an empty one is skipped; the old name, config.local.php, still works on its own)
 if (is_file(__DIR__ . '/config_staging.php') && filesize(__DIR__ . '/config_staging.php') > 0) {
     require __DIR__ . '/config_staging.php';
@@ -58,8 +67,9 @@ if (!defined('UPLOADS_DIR')) {
     define('UPLOADS_DIR', 'uploads');
 }
 
-// Google Maps JavaScript API key (enable Maps JavaScript API, Geocoding API and Places API for it).
-// Put it here or in config_staging.php as define('GOOGLE_MAPS_API_KEY', 'AIza...'); and restrict it to your domain.
+// Google Maps JavaScript API key (enable Maps JavaScript API, Geocoding API and Places API (New) for it).
+// Put it in config_staging.php as define('GOOGLE_MAPS_API_KEY', 'AIza...'); (not here: this file goes to GitHub)
+// and restrict it to those APIs and to your site's address.
 // While it is empty, the delivery step uses a built-in Pampanga address form instead of the live map.
 if (!defined('GOOGLE_MAPS_API_KEY')) {
     define('GOOGLE_MAPS_API_KEY', '');

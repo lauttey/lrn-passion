@@ -1,6 +1,6 @@
 # LRN Passion — data dictionary
 
-42 tables in 8 modules, 59 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
+43 tables in 8 modules, 61 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
 
 Table names in SQL Server are `lrnpassion_<name>` (system name, then the data), for example `lrnpassion_products`. The app code uses the short names after the prefix.
 
@@ -10,7 +10,7 @@ Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0
 
 - **Users & access** — [`lrnpassion_users`](#lrnpassion_users), [`lrnpassion_roles`](#lrnpassion_roles), [`lrnpassion_user_roles`](#lrnpassion_user_roles)
 - **Scholars & schedule** — [`lrnpassion_scholar_batches`](#lrnpassion_scholar_batches), [`lrnpassion_scholars`](#lrnpassion_scholars), [`lrnpassion_stations`](#lrnpassion_stations), [`lrnpassion_shifts`](#lrnpassion_shifts), [`lrnpassion_duty_assignments`](#lrnpassion_duty_assignments), [`lrnpassion_duty_assignment_stations`](#lrnpassion_duty_assignment_stations), [`lrnpassion_schedule_days`](#lrnpassion_schedule_days), [`lrnpassion_duty_grades`](#lrnpassion_duty_grades)
-- **Menu** — [`lrnpassion_categories`](#lrnpassion_categories), [`lrnpassion_products`](#lrnpassion_products), [`lrnpassion_product_sizes`](#lrnpassion_product_sizes), [`lrnpassion_addon_groups`](#lrnpassion_addon_groups), [`lrnpassion_addons`](#lrnpassion_addons), [`lrnpassion_product_addon_groups`](#lrnpassion_product_addon_groups)
+- **Menu** — [`lrnpassion_categories`](#lrnpassion_categories), [`lrnpassion_products`](#lrnpassion_products), [`lrnpassion_product_sizes`](#lrnpassion_product_sizes), [`lrnpassion_addon_groups`](#lrnpassion_addon_groups), [`lrnpassion_addons`](#lrnpassion_addons), [`lrnpassion_product_addon_groups`](#lrnpassion_product_addon_groups), [`lrnpassion_customer_favorites`](#lrnpassion_customer_favorites)
 - **Inventory batches** — [`lrnpassion_inventory_batches`](#lrnpassion_inventory_batches), [`lrnpassion_inventory_movements`](#lrnpassion_inventory_movements)
 - **Orders, payments & chat** — [`lrnpassion_order_statuses`](#lrnpassion_order_statuses), [`lrnpassion_orders`](#lrnpassion_orders), [`lrnpassion_order_items`](#lrnpassion_order_items), [`lrnpassion_order_item_addons`](#lrnpassion_order_item_addons), [`lrnpassion_order_status_history`](#lrnpassion_order_status_history), [`lrnpassion_payments`](#lrnpassion_payments), [`lrnpassion_paymongo_webhook_events`](#lrnpassion_paymongo_webhook_events), [`lrnpassion_order_ratings`](#lrnpassion_order_ratings), [`lrnpassion_order_messages`](#lrnpassion_order_messages), [`lrnpassion_order_message_reads`](#lrnpassion_order_message_reads)
 - **Delivery & compound map** — [`lrnpassion_lrn_buildings`](#lrnpassion_lrn_buildings), [`lrnpassion_lrn_rooms`](#lrnpassion_lrn_rooms), [`lrnpassion_order_deliveries`](#lrnpassion_order_deliveries)
@@ -29,7 +29,7 @@ Demo rows: 28
 | `user_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
 | `first_name` | NVARCHAR(50) | no |  |  | Given name |
 | `last_name` | NVARCHAR(50) | no |  |  | Family name |
-| `email` | NVARCHAR(150) | no | UQ |  | Login e-mail, unique |
+| `email` | NVARCHAR(150) | no | UQ (rows in use) |  | Login e-mail, unique |
 | `contact_number` | NVARCHAR(20) | yes |  |  | Mobile number for order updates and deliveries |
 | `password_hash` | NVARCHAR(255) | no |  |  | password_hash() output, never the plain password |
 | `account_status` | NVARCHAR(20) | no |  | DEFAULT 'ACTIVE'<br>IN (ACTIVE, INACTIVE, SUSPENDED) | Whether the account can sign in |
@@ -59,11 +59,14 @@ Demo rows: 31
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
-| `user_id` | INT | no | PK<br>FK → lrnpassion_users.user_id |  | The user |
-| `role_id` | INT | no | PK<br>FK → lrnpassion_roles.role_id |  | The role given to the user |
+| `user_role_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `user_id` | INT | no | FK → lrnpassion_users.user_id |  | The user |
+| `role_id` | INT | no | FK → lrnpassion_roles.role_id |  | The role given to the user |
 | `assigned_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who gave the role (NULL = sign-up) |
 | `assigned_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the role was given |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the role was taken away (NULL = still held); giving it back clears this |
+| `archived_at` | DATETIME2(0) | yes |  |  | When the role was taken away (NULL = still held); giving it back adds a new row |
+
+- Unique among rows in use (archived_at IS NULL): (user_id, role_id); re-adding after archiving adds a new row
 
 ## Scholars & schedule
 
@@ -75,7 +78,7 @@ Demo rows: 3
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `batch_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `batch_code` | NVARCHAR(30) | no | UQ |  | Short code, e.g. 2026-B |
+| `batch_code` | NVARCHAR(30) | no | UQ (rows in use) |  | Short code, e.g. 2026-B |
 | `batch_name` | NVARCHAR(100) | no |  |  | Display name |
 | `start_date` | DATE | no |  |  | First day of training |
 | `end_date` | DATE | no |  |  | Last day of training |
@@ -93,8 +96,8 @@ Demo rows: 10
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `scholar_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `user_id` | INT | no | FK → lrnpassion_users.user_id<br>UQ |  | Staff account of the scholar (one profile per user) |
-| `scholar_no` | NVARCHAR(30) | no | UQ |  | Foundation ID, e.g. SCH-2026B-004 |
+| `user_id` | INT | no | FK → lrnpassion_users.user_id<br>UQ (rows in use) |  | Staff account of the scholar (one profile per user) |
+| `scholar_no` | NVARCHAR(30) | no | UQ (rows in use) |  | Foundation ID, e.g. SCH-2026B-004 |
 | `batch_id` | INT | no | FK → lrnpassion_scholar_batches.batch_id |  | Intake batch |
 | `training_start` | DATE | no |  |  | Personal start date |
 | `training_end` | DATE | no |  |  | Personal expected end date |
@@ -114,7 +117,7 @@ Demo rows: 7
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `station_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `station_name` | NVARCHAR(60) | no | UQ |  | Station name |
+| `station_name` | NVARCHAR(60) | no | UQ (rows in use) |  | Station name |
 | `short_name` | NVARCHAR(12) | no |  |  | Short label for small schedule cells |
 | `color_hex` | NVARCHAR(7) | no |  |  | Chip color on the schedule |
 | `description` | NVARCHAR(255) | yes |  |  | What the station does |
@@ -129,7 +132,7 @@ Demo rows: 3
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `shift_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `shift_name` | NVARCHAR(30) | no | UQ |  | Opening, Mid, Closing |
+| `shift_name` | NVARCHAR(30) | no | UQ (rows in use) |  | Opening, Mid, Closing |
 | `start_time` | TIME(0) | no |  |  | Shift start |
 | `end_time` | TIME(0) | no |  |  | Shift end; the Rate button appears after this time |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
@@ -155,7 +158,7 @@ Demo rows: 360
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
 
-- Unique together: (staff_id, duty_date)
+- Unique among rows in use (archived_at IS NULL): (staff_id, duty_date); re-adding after archiving adds a new row
 - Check: `duty_type = 'LEAVE' OR shift_id IS NOT NULL`
 
 ### lrnpassion_duty_assignment_stations
@@ -165,9 +168,12 @@ Demo rows: 550
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
-| `assignment_id` | INT | no | PK<br>FK → lrnpassion_duty_assignments.assignment_id |  | The duty |
-| `station_id` | INT | no | PK<br>FK → lrnpassion_stations.station_id |  | A station covered that day |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the station was taken off this duty (NULL = still covered) |
+| `assignment_station_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `assignment_id` | INT | no | FK → lrnpassion_duty_assignments.assignment_id |  | The duty |
+| `station_id` | INT | no | FK → lrnpassion_stations.station_id |  | A station covered that day |
+| `archived_at` | DATETIME2(0) | yes |  |  | When the station was taken off this duty (NULL = still covered); adding it back adds a new row |
+
+- Unique among rows in use (archived_at IS NULL): (assignment_id, station_id); re-adding after archiving adds a new row
 
 ### lrnpassion_schedule_days
 
@@ -208,7 +214,7 @@ Demo rows: 10
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `category_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `category_name` | NVARCHAR(60) | no | UQ |  | Category name |
+| `category_name` | NVARCHAR(60) | no | UQ (rows in use) |  | Category name |
 | `description` | NVARCHAR(255) | yes |  |  | Short description |
 | `display_order` | INT | no |  | DEFAULT 0 | Order on the menu |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
@@ -222,7 +228,7 @@ Demo rows: 64
 |---|---|---|---|---|---|
 | `product_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
 | `category_id` | INT | no | FK → lrnpassion_categories.category_id |  | Menu section |
-| `sku` | NVARCHAR(30) | no | UQ |  | Stock keeping code |
+| `sku` | NVARCHAR(30) | no | UQ (rows in use) |  | Stock keeping code |
 | `product_name` | NVARCHAR(100) | no |  |  | Name on the menu |
 | `description` | NVARCHAR(500) | yes |  |  | Menu description |
 | `base_price` | DECIMAL(10,2) | no |  |  | Price before size and add-ons |
@@ -255,7 +261,7 @@ Demo rows: 20
 | `sort_order` | INT | no |  | DEFAULT 0 | Order shown |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
 
-- Unique together: (product_id, size_name)
+- Unique among rows in use (archived_at IS NULL): (product_id, size_name); re-adding after archiving adds a new row
 
 ### lrnpassion_addon_groups
 
@@ -265,7 +271,7 @@ Demo rows: 5
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `addon_group_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `group_name` | NVARCHAR(60) | no | UQ |  | Group name |
+| `group_name` | NVARCHAR(60) | no | UQ (rows in use) |  | Group name |
 | `selection_type` | NVARCHAR(10) | no |  | DEFAULT 'SINGLE'<br>IN (SINGLE, MULTIPLE) | Pick one or pick several |
 | `is_required` | BIT | no |  | DEFAULT 0 | Customer must choose an option |
 | `max_selections` | TINYINT | yes |  |  | Most options allowed for MULTIPLE groups |
@@ -294,9 +300,27 @@ Demo rows: 53
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
-| `product_id` | INT | no | PK<br>FK → lrnpassion_products.product_id |  | Product |
-| `addon_group_id` | INT | no | PK<br>FK → lrnpassion_addon_groups.addon_group_id |  | Add-on group |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the group was taken off the product (NULL = applies) |
+| `product_addon_group_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `product_id` | INT | no | FK → lrnpassion_products.product_id |  | Product |
+| `addon_group_id` | INT | no | FK → lrnpassion_addon_groups.addon_group_id |  | Add-on group |
+| `archived_at` | DATETIME2(0) | yes |  |  | When the group was taken off the product (NULL = applies); adding it back adds a new row |
+
+- Unique among rows in use (archived_at IS NULL): (product_id, addon_group_id); re-adding after archiving adds a new row
+
+### lrnpassion_customer_favorites
+
+Products a customer starred. They show first, in a Favorites group at the top of the menu. Un-starring archives the row; starring again adds a new row.  
+Demo rows: 3
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `favorite_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `user_id` | INT | no | FK → lrnpassion_users.user_id |  | The customer |
+| `product_id` | INT | no | FK → lrnpassion_products.product_id |  | The starred product |
+| `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it was starred |
+| `archived_at` | DATETIME2(0) | yes |  |  | When it was un-starred (NULL = still a favorite) |
+
+- Unique among rows in use (archived_at IS NULL): (user_id, product_id); re-adding after archiving adds a new row
 
 ## Inventory batches
 
@@ -308,7 +332,7 @@ Demo rows: 1019
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `batch_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `batch_code` | NVARCHAR(40) | no | UQ |  | Label on the tray, e.g. B-261128-VIE-BCR-2 |
+| `batch_code` | NVARCHAR(40) | no | UQ (rows in use) |  | Label on the tray, e.g. B-261128-VIE-BCR-2 |
 | `product_id` | INT | no | FK → lrnpassion_products.product_id |  | Product in the batch |
 | `batch_state` | NVARCHAR(10) | no |  | IN (FROZEN, READY) | FROZEN = in the freezer, READY = baked and sellable |
 | `parent_batch_id` | INT | yes | FK → lrnpassion_inventory_batches.batch_id |  | Frozen batch this ready batch was baked from (NULL = made fresh) |
@@ -538,7 +562,7 @@ Demo rows: 2
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `building_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `building_code` | NVARCHAR(10) | no | UQ |  | Short code shown on the map |
+| `building_code` | NVARCHAR(10) | no | UQ (rows in use) |  | Short code shown on the map |
 | `building_name` | NVARCHAR(80) | no |  |  | Building name |
 | `description` | NVARCHAR(255) | yes |  |  | What is inside |
 | `map_x` | DECIMAL(5,2) | no |  |  | Left edge on the compound map, % of width |
@@ -566,7 +590,7 @@ Demo rows: 21
 | `sort_order` | INT | no |  | DEFAULT 0 | Order in the drop-down |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
 
-- Unique together: (building_id, room_code)
+- Unique among rows in use (archived_at IS NULL): (building_id, room_code); re-adding after archiving adds a new row
 
 ### lrnpassion_order_deliveries
 
@@ -600,7 +624,7 @@ Demo rows: 8
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `section_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `section_type` | NVARCHAR(15) | no | UQ | IN (CAROUSEL, FEATURED, MENU, ABOUT, EVENTS, VISIT, REVIEWS, GALLERY) | Kind of section (one of each) |
+| `section_type` | NVARCHAR(15) | no | UQ (rows in use) | IN (CAROUSEL, FEATURED, MENU, ABOUT, EVENTS, VISIT, REVIEWS, GALLERY, STEPS) | Kind of section (one of each) |
 | `template_code` | NVARCHAR(30) | no |  |  | Chosen design, e.g. grid-4, split-left |
 | `heading` | NVARCHAR(120) | yes |  |  | Section heading |
 | `subheading` | NVARCHAR(255) | yes |  |  | Line under the heading |
@@ -661,7 +685,7 @@ Demo rows: 7
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `featured_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `product_id` | INT | no | FK → lrnpassion_products.product_id<br>UQ |  | Product featured |
+| `product_id` | INT | no | FK → lrnpassion_products.product_id<br>UQ (rows in use) |  | Product featured |
 | `custom_image_path` | NVARCHAR(255) | yes |  |  | Photo imported for the feature (NULL = product photo) |
 | `tagline` | NVARCHAR(120) | yes |  |  | Short line shown with it |
 | `display_order` | INT | no |  | DEFAULT 0 | Order shown |
@@ -751,24 +775,31 @@ Demo rows: 18
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `setting_key` | NVARCHAR(60) | no | PK |  | Setting name |
-| `setting_value` | NVARCHAR(1000) | no |  |  | Value |
+| `setting_value` | NVARCHAR(1000) | yes |  |  | Value (NULL = left empty, e.g. an optional field) |
 | `description` | NVARCHAR(255) | yes |  |  | What the setting controls |
 | `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who last changed it |
 | `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | Last change |
 
 ### lrnpassion_cafe_special_days
 
-Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) or open on a usual day off. Archiving a row puts the date back to the usual.  
-Demo rows: 0
+Dates that differ from the usual opening days in Settings: closed all day, a half day with its own hours, or open on a usual day off. Changing a date archives its row and adds a new one; archiving puts the date back to the usual.  
+Demo rows: 2
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
-| `special_date` | DATE | no | PK |  | The date |
-| `is_open` | BIT | no |  | DEFAULT 0 | 0 = closed that day, 1 = open on a usual day off (normal hours) |
-| `note` | NVARCHAR(100) | yes |  |  | Shown to customers, e.g. Christmas Day, Company outing |
-| `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who set it |
-| `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | Last change |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the date went back to the usual opening days (NULL = in effect) |
+| `special_day_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `special_date` | DATE | no |  |  | The date (one row in effect per date) |
+| `day_type` | NVARCHAR(10) | no |  | IN (CLOSED, HALF_DAY, OPEN) | CLOSED = closed all day, HALF_DAY = open only from open_time to close_time, OPEN = open on a usual day off |
+| `open_time` | TIME(0) | yes |  |  | Opening time for HALF_DAY or OPEN (NULL = usual opening time) |
+| `close_time` | TIME(0) | yes |  |  | Closing time for HALF_DAY or OPEN (NULL = usual closing time) |
+| `reason` | NVARCHAR(20) | yes |  | IN (PRIVATE_EVENT, HOLIDAY, STAFF_TRAINING, MAINTENANCE, OTHER) | Why the day is different, e.g. PRIVATE_EVENT for a rented birthday party |
+| `note` | NVARCHAR(100) | yes |  |  | Shown to customers, e.g. Christmas Day, Birthday booking |
+| `created_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who set it |
+| `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it was set |
+| `archived_at` | DATETIME2(0) | yes |  |  | When it was changed or the date went back to the usual (NULL = in effect) |
+
+- Unique among rows in use (archived_at IS NULL): (special_date); re-adding after archiving adds a new row
+- Check: `open_time IS NULL OR close_time IS NULL OR open_time < close_time`
 
 ## Relationships
 
@@ -793,6 +824,8 @@ Demo rows: 0
 | lrnpassion_addon_groups | lrnpassion_addons.`addon_group_id` | one or many addons | exactly one addon_groups |
 | lrnpassion_products | lrnpassion_product_addon_groups.`product_id` | zero or many product_addon_groups | exactly one products |
 | lrnpassion_addon_groups | lrnpassion_product_addon_groups.`addon_group_id` | zero or many product_addon_groups | exactly one addon_groups |
+| lrnpassion_users | lrnpassion_customer_favorites.`user_id` | zero or many customer_favorites | exactly one users |
+| lrnpassion_products | lrnpassion_customer_favorites.`product_id` | zero or many customer_favorites | exactly one products |
 | lrnpassion_products | lrnpassion_inventory_batches.`product_id` | zero or many inventory_batches | exactly one products |
 | lrnpassion_inventory_batches | lrnpassion_inventory_batches.`parent_batch_id` | zero or many inventory_batches | zero or one inventory_batches |
 | lrnpassion_users | lrnpassion_inventory_batches.`created_by` | zero or many inventory_batches | zero or one users |
@@ -832,4 +865,4 @@ Demo rows: 0
 | lrnpassion_orders | lrnpassion_notifications.`order_id` | zero or many notifications | zero or one orders |
 | lrnpassion_users | lrnpassion_audit_logs.`user_id` | zero or many audit_logs | zero or one users |
 | lrnpassion_users | lrnpassion_system_settings.`updated_by` | zero or many system_settings | zero or one users |
-| lrnpassion_users | lrnpassion_cafe_special_days.`updated_by` | zero or many cafe_special_days | zero or one users |
+| lrnpassion_users | lrnpassion_cafe_special_days.`created_by` | zero or many cafe_special_days | zero or one users |

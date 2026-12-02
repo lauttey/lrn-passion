@@ -55,6 +55,7 @@ function icon(string $name, string $class = 'icon'): string
         'filter' => '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>',
         'phone' => '<path d="M6.5 3.5h3l1.5 4.5-2 1.5a11 11 0 0 0 5.5 5.5l1.5-2 4.5 1.5v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"/>',
         'archive' => '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v10.5h14V9"/><path d="M10 13h4"/>',
+        'trash' => '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
         'restore' => '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4.5V9h4.5"/>',
         'pin' => '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
         'map' => '<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
@@ -75,6 +76,7 @@ function icon(string $name, string $class = 'icon'): string
         'trash-off' => '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>',
         'sliders' => '<path d="M5 6h14M5 12h14M5 18h14"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/>',
         'external' => '<path d="M14 4.5h5.5V10M19.5 4.5 11 13"/><path d="M18 14v5.5H4.5V6H10"/>',
+        'steps' => '<circle cx="5.5" cy="6" r="2"/><circle cx="5.5" cy="12" r="2"/><circle cx="5.5" cy="18" r="2"/><path d="M10.5 6h9.5M10.5 12h9.5M10.5 18h9.5"/>',
         'sun' => '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>',
     ][$name] ?? '<circle cx="12" cy="12" r="8"/>';
     return '<svg class="' . e($class) . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -200,7 +202,7 @@ function product_card(array $p, string $mode = 'order', array $opts = []): strin
         . (!empty($p['is_archived']) ? ' is-archived' : '');
     $tag = $mode === 'pos' ? 'button type="button"' : 'article';
     $close = $mode === 'pos' ? 'button' : 'article';
-    $h = '<' . $tag . ' class="' . $classes . '" id="p' . (int) $p['product_id'] . '" data-product="' . (int) $p['product_id'] . '" data-cat="' . (int) $p['category_id'] . '" data-name="' . e(mb_strtolower($p['product_name'] . ' ' . $p['category_name'])) . '"'
+    $h = '<' . $tag . ' class="' . $classes . '" id="p' . (int) $p['product_id'] . '" data-product="' . (int) $p['product_id'] . '" data-cat="' . (int) $p['category_id'] . '"' . (isset($opts['order']) ? ' data-order="' . (int) $opts['order'] . '"' : '') . ' data-name="' . e(mb_strtolower($p['product_name'] . ' ' . $p['category_name'])) . '"'
         . ($mode === 'pos' && $out ? ' disabled' : '') . '>';
     $h .= '<div class="pcard-photo' . ($isCover ? ' is-cover' : ($isPhoto ? ' is-photo' : ' is-drawing')) . '"><img src="' . e($img) . '" alt="" loading="lazy">';
     if (!empty($opts['tagline'])) {
@@ -208,6 +210,11 @@ function product_card(array $p, string $mode = 'order', array $opts = []): strin
     }
     if ($mode === 'manage' && !empty($p['featured'])) {
         $h .= '<span class="pcard-ribbon">' . icon('star') . 'Featured</span>';
+    }
+    if ($mode === 'order' && array_key_exists('fav', $opts)) {
+        $on = !empty($opts['fav']);
+        $h .= '<button type="button" class="pcard-fav" data-fav="' . (int) $p['product_id'] . '" aria-pressed="' . ($on ? 'true' : 'false') . '"'
+            . ' aria-label="' . e($p['product_name'] . ': favorite') . '" title="' . ($on ? 'In your Favorites' : 'Add to Favorites') . '">' . icon('star') . '</button>';
     }
     if ($out && $mode !== 'manage') {
         $h .= '<span class="pcard-out-label">' . e($a['note'] === 'Off the menu today' ? 'Off today' : 'Sold out') . '</span>';
@@ -354,6 +361,9 @@ function template_thumb(string $type, string $code): string
         case 'GALLERY:mosaic': $g = $r(6, 6, 52, 60, 'm') . $r(62, 6, 24, 28, 'm') . $r(90, 6, 24, 28, 'm') . $r(62, 38, 52, 28, 'm'); break;
         case 'GALLERY:grid': for ($i = 0; $i < 8; $i++) { $g .= $r(6 + ($i % 4) * 28, 8 + intdiv($i, 4) * 30, 24, 26, 'm'); } break;
         case 'GALLERY:strip': for ($i = 0; $i < 5; $i++) { $g .= $r(-8 + $i * 30, 16, 26, 40, 'm'); } break;
+        case 'STEPS:cards': $g = $l(38, 6, 44); for ($i = 0; $i < 4; $i++) { $x = 6 + $i * 28; $g .= $r($x, 16, 24, 40) . $r($x + 4, 20, 7, 7, 'a', 3.5) . $l($x + 4, 32, 15) . $l($x + 4, 38, 12) . $l($x + 4, 43, 14); } $g .= $r(46, 61, 28, 6, 'a'); break;
+        case 'STEPS:path': $g = $l(38, 6, 44) . $r(16, 27, 88, 1.5, 'l', 0); for ($i = 0; $i < 4; $i++) { $x = 10 + $i * 28; $g .= $r($x, 20, 14, 14, 'a', 7) . $l($x - 2, 40, 18) . $l($x, 46, 14); } $g .= $r(46, 58, 28, 7, 'a'); break;
+        case 'STEPS:list': $g = $l(6, 14, 34) . $l(6, 22, 26) . $r(6, 32, 22, 7, 'a'); for ($i = 0; $i < 4; $i++) { $y = 8 + $i * 15; $g .= $r(52, $y, 62, 12) . $r(55, $y + 2.5, 7, 7, 'a', 3.5) . $l(66, $y + 4.5, 40); } break;
         default: $g = $r(6, 6, 108, 60);
     }
     return "<svg class='tthumb' viewBox='0 0 120 72' aria-hidden='true'>$g</svg>";

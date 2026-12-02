@@ -47,10 +47,10 @@ require ROOT_PATH . '/components/public-header.php';
             <?php if ($next): ?><input type="hidden" name="next" value="<?= e($next) ?>"><?php endif; ?>
             <?php if ($error): ?><p class="form-error" role="alert"><?= e($error) ?></p><?php endif; ?>
             <div class="form-grid">
-                <div class="field"><label for="first_name">First name</label><input class="input" id="first_name" name="first_name" value="<?= e($v['first_name']) ?>" autocomplete="given-name" required></div>
-                <div class="field"><label for="last_name">Last name</label><input class="input" id="last_name" name="last_name" value="<?= e($v['last_name']) ?>" autocomplete="family-name" required></div>
-                <div class="field span-2"><label for="email">E-mail</label><input class="input" type="email" id="email" name="email" value="<?= e($v['email']) ?>" autocomplete="email" required></div>
-                <div class="field span-2"><label for="contact_number">Mobile number</label><input class="input" type="tel" id="contact_number" name="contact_number" value="<?= e($v['contact_number']) ?>" autocomplete="tel" placeholder="0917 555 0100" required><span class="help">We text and call this number about your orders.</span></div>
+                <div class="field"><label for="first_name">First name</label><input class="input" id="first_name" name="first_name" value="<?= e($v['first_name']) ?>" data-check="name" data-label="first name" maxlength="50" autocomplete="given-name" required></div>
+                <div class="field"><label for="last_name">Last name</label><input class="input" id="last_name" name="last_name" value="<?= e($v['last_name']) ?>" data-check="name" data-label="last name" maxlength="50" autocomplete="family-name" required></div>
+                <div class="field span-2"><label for="email">E-mail</label><input class="input" type="email" id="email" name="email" value="<?= e($v['email']) ?>" data-check="email" maxlength="150" autocomplete="email" required></div>
+                <div class="field span-2"><label for="contact_number">Mobile number</label><input class="input" type="tel" id="contact_number" name="contact_number" value="<?= e($v['contact_number']) ?>" data-check="mobile" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="0917 555 0100" required><span class="help">We text and call this number about your orders.</span></div>
                 <div class="field"><label for="password">Password</label><input class="input" type="password" id="password" name="password" autocomplete="new-password" required><span class="help">8 or more characters, with a letter and a number</span></div>
                 <div class="field"><label for="password_confirm">Type it again</label><input class="input" type="password" id="password_confirm" name="password_confirm" autocomplete="new-password" required></div>
             </div>

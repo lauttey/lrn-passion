@@ -50,6 +50,7 @@ $codes = user_role_codes((int) $me['user_id']);
     </nav>
 </div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<?php require ROOT_PATH . '/components/assistant.php'; ?>
 <script>window.FLASHES = <?= json_encode($flashes ?? [], JSON_UNESCAPED_UNICODE) ?>;</script>
 <script src="<?= e(asset('scripts/app.js')) ?>"></script>
 <?php foreach ($page_js ?? [] as $js): ?>

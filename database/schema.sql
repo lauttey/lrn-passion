@@ -1,7 +1,7 @@
 ﻿/* ==========================================================================
    La Rose Noire Passion — database schema
    Target : Microsoft SQL Server 2019 or later (tested syntax for SSMS v22)
-   Tables : 42   Relationships: 59
+   Tables : 43   Relationships: 61
    Run    : in SSMS, connected to the server that holds LRNPH_OJT, press F5. Then run seed.sql.
    Safe   : it only creates, and on a re-run drops, the lrnpassion_ tables and views; nothing else
             in LRNPH_OJT is touched. A re-run wipes the lrnpassion_ data, so run it once.
@@ -10,6 +10,9 @@
    ========================================================================== */
 
 USE LRNPH_OJT;
+GO
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;   -- needed for the filtered unique indexes (unique among rows in use)
 GO
 
 /* Re-runnable: drop views and tables in reverse dependency order */
@@ -41,6 +44,7 @@ DROP TABLE IF EXISTS dbo.lrnpassion_order_items;
 DROP TABLE IF EXISTS dbo.lrnpassion_orders;
 DROP TABLE IF EXISTS dbo.lrnpassion_order_statuses;
 DROP TABLE IF EXISTS dbo.lrnpassion_inventory_batches;
+DROP TABLE IF EXISTS dbo.lrnpassion_customer_favorites;
 DROP TABLE IF EXISTS dbo.lrnpassion_product_addon_groups;
 DROP TABLE IF EXISTS dbo.lrnpassion_addons;
 DROP TABLE IF EXISTS dbo.lrnpassion_addon_groups;
@@ -76,11 +80,11 @@ CREATE TABLE dbo.lrnpassion_users (
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_users PRIMARY KEY (user_id),
-    CONSTRAINT UQ_lrnpassion_users_email UNIQUE (email),
     CONSTRAINT CK_lrnpassion_users_account_status CHECK (account_status IN ('ACTIVE', 'INACTIVE', 'SUSPENDED')),
     CONSTRAINT FK_lrnpassion_users_created_by FOREIGN KEY (created_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_users_created_by ON dbo.lrnpassion_users (created_by);
+CREATE UNIQUE INDEX UX_lrnpassion_users_email ON dbo.lrnpassion_users (email) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_roles — Users & access ----
@@ -100,18 +104,21 @@ GO
 /* ---- lrnpassion_user_roles — Users & access ----
    Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Admin. */
 CREATE TABLE dbo.lrnpassion_user_roles (
+    user_role_id INT IDENTITY(1,1) NOT NULL,
     user_id INT NOT NULL,
     role_id INT NOT NULL,
     assigned_by INT NULL,
     assigned_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_user_roles_assigned_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_user_roles PRIMARY KEY (user_id, role_id),
+    CONSTRAINT PK_lrnpassion_user_roles PRIMARY KEY (user_role_id),
     CONSTRAINT FK_lrnpassion_user_roles_user_id FOREIGN KEY (user_id) REFERENCES dbo.lrnpassion_users (user_id),
     CONSTRAINT FK_lrnpassion_user_roles_role_id FOREIGN KEY (role_id) REFERENCES dbo.lrnpassion_roles (role_id),
     CONSTRAINT FK_lrnpassion_user_roles_assigned_by FOREIGN KEY (assigned_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
+CREATE INDEX IX_lrnpassion_user_roles_user_id ON dbo.lrnpassion_user_roles (user_id);
 CREATE INDEX IX_lrnpassion_user_roles_role_id ON dbo.lrnpassion_user_roles (role_id);
 CREATE INDEX IX_lrnpassion_user_roles_assigned_by ON dbo.lrnpassion_user_roles (assigned_by);
+CREATE UNIQUE INDEX UX_lrnpassion_user_roles_user_id_role_id ON dbo.lrnpassion_user_roles (user_id, role_id) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_scholar_batches — Scholars & schedule ----
@@ -126,10 +133,10 @@ CREATE TABLE dbo.lrnpassion_scholar_batches (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_scholar_batches_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_scholar_batches PRIMARY KEY (batch_id),
-    CONSTRAINT UQ_lrnpassion_scholar_batches_batch_code UNIQUE (batch_code),
     CONSTRAINT CK_lrnpassion_scholar_batches_batch_status CHECK (batch_status IN ('UPCOMING', 'ONGOING', 'GRADUATED')),
     CONSTRAINT CK_lrnpassion_scholar_batches_dates CHECK (end_date > start_date)
 );
+CREATE UNIQUE INDEX UX_lrnpassion_scholar_batches_batch_code ON dbo.lrnpassion_scholar_batches (batch_code) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_scholars — Scholars & schedule ----
@@ -147,14 +154,15 @@ CREATE TABLE dbo.lrnpassion_scholars (
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_scholars PRIMARY KEY (scholar_id),
-    CONSTRAINT UQ_lrnpassion_scholars_user_id UNIQUE (user_id),
-    CONSTRAINT UQ_lrnpassion_scholars_scholar_no UNIQUE (scholar_no),
     CONSTRAINT CK_lrnpassion_scholars_training_status CHECK (training_status IN ('IN_TRAINING', 'ON_LEAVE', 'GRADUATED', 'DROPPED')),
     CONSTRAINT CK_lrnpassion_scholars_dates CHECK (training_end > training_start),
     CONSTRAINT FK_lrnpassion_scholars_user_id FOREIGN KEY (user_id) REFERENCES dbo.lrnpassion_users (user_id),
     CONSTRAINT FK_lrnpassion_scholars_batch_id FOREIGN KEY (batch_id) REFERENCES dbo.lrnpassion_scholar_batches (batch_id)
 );
+CREATE INDEX IX_lrnpassion_scholars_user_id ON dbo.lrnpassion_scholars (user_id);
 CREATE INDEX IX_lrnpassion_scholars_batch_id ON dbo.lrnpassion_scholars (batch_id);
+CREATE UNIQUE INDEX UX_lrnpassion_scholars_user_id ON dbo.lrnpassion_scholars (user_id) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_scholars_scholar_no ON dbo.lrnpassion_scholars (scholar_no) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_stations — Scholars & schedule ----
@@ -167,9 +175,9 @@ CREATE TABLE dbo.lrnpassion_stations (
     description NVARCHAR(255) NULL,
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_stations_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_stations PRIMARY KEY (station_id),
-    CONSTRAINT UQ_lrnpassion_stations_station_name UNIQUE (station_name)
+    CONSTRAINT PK_lrnpassion_stations PRIMARY KEY (station_id)
 );
+CREATE UNIQUE INDEX UX_lrnpassion_stations_station_name ON dbo.lrnpassion_stations (station_name) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_shifts — Scholars & schedule ----
@@ -181,9 +189,9 @@ CREATE TABLE dbo.lrnpassion_shifts (
     end_time TIME(0) NOT NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_shifts PRIMARY KEY (shift_id),
-    CONSTRAINT UQ_lrnpassion_shifts_shift_name UNIQUE (shift_name),
     CONSTRAINT CK_lrnpassion_shifts_times CHECK (end_time > start_time)
 );
+CREATE UNIQUE INDEX UX_lrnpassion_shifts_shift_name ON dbo.lrnpassion_shifts (shift_name) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_duty_assignments — Scholars & schedule ----
@@ -201,7 +209,6 @@ CREATE TABLE dbo.lrnpassion_duty_assignments (
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_duty_assignments PRIMARY KEY (assignment_id),
-    CONSTRAINT UQ_lrnpassion_duty_assignments_staff_id_duty_date UNIQUE (staff_id, duty_date),
     CONSTRAINT CK_lrnpassion_duty_assignments_duty_type CHECK (duty_type IN ('WORK', 'LEAVE')),
     CONSTRAINT CK_lrnpassion_duty_assignments_shift CHECK (duty_type = 'LEAVE' OR shift_id IS NOT NULL),
     CONSTRAINT FK_lrnpassion_duty_assignments_staff_id FOREIGN KEY (staff_id) REFERENCES dbo.lrnpassion_users (user_id),
@@ -211,19 +218,23 @@ CREATE TABLE dbo.lrnpassion_duty_assignments (
 CREATE INDEX IX_lrnpassion_duty_assignments_staff_id ON dbo.lrnpassion_duty_assignments (staff_id);
 CREATE INDEX IX_lrnpassion_duty_assignments_shift_id ON dbo.lrnpassion_duty_assignments (shift_id);
 CREATE INDEX IX_lrnpassion_duty_assignments_assigned_by ON dbo.lrnpassion_duty_assignments (assigned_by);
+CREATE UNIQUE INDEX UX_lrnpassion_duty_assignments_staff_id_duty_date ON dbo.lrnpassion_duty_assignments (staff_id, duty_date) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_duty_assignment_stations — Scholars & schedule ----
    The stations a staff member covers on one day, e.g. Barista bar and Dine-in service (many-to-many). */
 CREATE TABLE dbo.lrnpassion_duty_assignment_stations (
+    assignment_station_id INT IDENTITY(1,1) NOT NULL,
     assignment_id INT NOT NULL,
     station_id INT NOT NULL,
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_duty_assignment_stations PRIMARY KEY (assignment_id, station_id),
+    CONSTRAINT PK_lrnpassion_duty_assignment_stations PRIMARY KEY (assignment_station_id),
     CONSTRAINT FK_lrnpassion_duty_assignment_stations_assignment_id FOREIGN KEY (assignment_id) REFERENCES dbo.lrnpassion_duty_assignments (assignment_id),
     CONSTRAINT FK_lrnpassion_duty_assignment_stations_station_id FOREIGN KEY (station_id) REFERENCES dbo.lrnpassion_stations (station_id)
 );
+CREATE INDEX IX_lrnpassion_duty_assignment_stations_assignment_id ON dbo.lrnpassion_duty_assignment_stations (assignment_id);
 CREATE INDEX IX_lrnpassion_duty_assignment_stations_station_id ON dbo.lrnpassion_duty_assignment_stations (station_id);
+CREATE UNIQUE INDEX UX_lrnpassion_duty_assignment_stations_assignment_id_station_id ON dbo.lrnpassion_duty_assignment_stations (assignment_id, station_id) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_schedule_days — Scholars & schedule ----
@@ -266,9 +277,9 @@ CREATE TABLE dbo.lrnpassion_categories (
     description NVARCHAR(255) NULL,
     display_order INT NOT NULL CONSTRAINT DF_lrnpassion_categories_display_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_categories PRIMARY KEY (category_id),
-    CONSTRAINT UQ_lrnpassion_categories_category_name UNIQUE (category_name)
+    CONSTRAINT PK_lrnpassion_categories PRIMARY KEY (category_id)
 );
+CREATE UNIQUE INDEX UX_lrnpassion_categories_category_name ON dbo.lrnpassion_categories (category_name) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_products — Menu ----
@@ -292,12 +303,12 @@ CREATE TABLE dbo.lrnpassion_products (
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_products PRIMARY KEY (product_id),
-    CONSTRAINT UQ_lrnpassion_products_sku UNIQUE (sku),
     CONSTRAINT CK_lrnpassion_products_stock_mode CHECK (stock_mode IN ('BATCHES', 'MADE_TO_ORDER')),
     CONSTRAINT CK_lrnpassion_products_price CHECK (base_price >= 0),
     CONSTRAINT FK_lrnpassion_products_category_id FOREIGN KEY (category_id) REFERENCES dbo.lrnpassion_categories (category_id)
 );
 CREATE INDEX IX_lrnpassion_products_category_id ON dbo.lrnpassion_products (category_id);
+CREATE UNIQUE INDEX UX_lrnpassion_products_sku ON dbo.lrnpassion_products (sku) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_product_sizes — Menu ----
@@ -311,10 +322,10 @@ CREATE TABLE dbo.lrnpassion_product_sizes (
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_product_sizes_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_product_sizes PRIMARY KEY (size_id),
-    CONSTRAINT UQ_lrnpassion_product_sizes_product_id_size_name UNIQUE (product_id, size_name),
     CONSTRAINT FK_lrnpassion_product_sizes_product_id FOREIGN KEY (product_id) REFERENCES dbo.lrnpassion_products (product_id)
 );
 CREATE INDEX IX_lrnpassion_product_sizes_product_id ON dbo.lrnpassion_product_sizes (product_id);
+CREATE UNIQUE INDEX UX_lrnpassion_product_sizes_product_id_size_name ON dbo.lrnpassion_product_sizes (product_id, size_name) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_addon_groups — Menu ----
@@ -328,9 +339,9 @@ CREATE TABLE dbo.lrnpassion_addon_groups (
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_addon_groups_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_addon_groups PRIMARY KEY (addon_group_id),
-    CONSTRAINT UQ_lrnpassion_addon_groups_group_name UNIQUE (group_name),
     CONSTRAINT CK_lrnpassion_addon_groups_selection_type CHECK (selection_type IN ('SINGLE', 'MULTIPLE'))
 );
+CREATE UNIQUE INDEX UX_lrnpassion_addon_groups_group_name ON dbo.lrnpassion_addon_groups (group_name) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_addons — Menu ----
@@ -352,14 +363,34 @@ GO
 /* ---- lrnpassion_product_addon_groups — Menu ----
    Which add-on groups apply to which products (many-to-many). */
 CREATE TABLE dbo.lrnpassion_product_addon_groups (
+    product_addon_group_id INT IDENTITY(1,1) NOT NULL,
     product_id INT NOT NULL,
     addon_group_id INT NOT NULL,
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_product_addon_groups PRIMARY KEY (product_id, addon_group_id),
+    CONSTRAINT PK_lrnpassion_product_addon_groups PRIMARY KEY (product_addon_group_id),
     CONSTRAINT FK_lrnpassion_product_addon_groups_product_id FOREIGN KEY (product_id) REFERENCES dbo.lrnpassion_products (product_id),
     CONSTRAINT FK_lrnpassion_product_addon_groups_addon_group_id FOREIGN KEY (addon_group_id) REFERENCES dbo.lrnpassion_addon_groups (addon_group_id)
 );
+CREATE INDEX IX_lrnpassion_product_addon_groups_product_id ON dbo.lrnpassion_product_addon_groups (product_id);
 CREATE INDEX IX_lrnpassion_product_addon_groups_addon_group_id ON dbo.lrnpassion_product_addon_groups (addon_group_id);
+CREATE UNIQUE INDEX UX_lrnpassion_product_addon_groups_product_id_addon_group_id ON dbo.lrnpassion_product_addon_groups (product_id, addon_group_id) WHERE archived_at IS NULL;
+GO
+
+/* ---- lrnpassion_customer_favorites — Menu ----
+   Products a customer starred. They show first, in a Favorites group at the top of the menu. Un-starring archives the row; starring again adds a new row. */
+CREATE TABLE dbo.lrnpassion_customer_favorites (
+    favorite_id INT IDENTITY(1,1) NOT NULL,
+    user_id INT NOT NULL,
+    product_id INT NOT NULL,
+    created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_customer_favorites_created_at DEFAULT (SYSDATETIME()),
+    archived_at DATETIME2(0) NULL,
+    CONSTRAINT PK_lrnpassion_customer_favorites PRIMARY KEY (favorite_id),
+    CONSTRAINT FK_lrnpassion_customer_favorites_user_id FOREIGN KEY (user_id) REFERENCES dbo.lrnpassion_users (user_id),
+    CONSTRAINT FK_lrnpassion_customer_favorites_product_id FOREIGN KEY (product_id) REFERENCES dbo.lrnpassion_products (product_id)
+);
+CREATE INDEX IX_lrnpassion_customer_favorites_user_id ON dbo.lrnpassion_customer_favorites (user_id);
+CREATE INDEX IX_lrnpassion_customer_favorites_product_id ON dbo.lrnpassion_customer_favorites (product_id);
+CREATE UNIQUE INDEX UX_lrnpassion_customer_favorites_user_id_product_id ON dbo.lrnpassion_customer_favorites (user_id, product_id) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_inventory_batches — Inventory batches ----
@@ -379,7 +410,6 @@ CREATE TABLE dbo.lrnpassion_inventory_batches (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_inventory_batches_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_inventory_batches PRIMARY KEY (batch_id),
-    CONSTRAINT UQ_lrnpassion_inventory_batches_batch_code UNIQUE (batch_code),
     CONSTRAINT CK_lrnpassion_inventory_batches_batch_state CHECK (batch_state IN ('FROZEN', 'READY')),
     CONSTRAINT CK_lrnpassion_inventory_batches_made CHECK (quantity_made > 0),
     CONSTRAINT CK_lrnpassion_inventory_batches_hand CHECK (quantity_on_hand >= 0),
@@ -390,6 +420,7 @@ CREATE TABLE dbo.lrnpassion_inventory_batches (
 CREATE INDEX IX_lrnpassion_inventory_batches_product_id ON dbo.lrnpassion_inventory_batches (product_id);
 CREATE INDEX IX_lrnpassion_inventory_batches_parent_batch_id ON dbo.lrnpassion_inventory_batches (parent_batch_id);
 CREATE INDEX IX_lrnpassion_inventory_batches_created_by ON dbo.lrnpassion_inventory_batches (created_by);
+CREATE UNIQUE INDEX UX_lrnpassion_inventory_batches_batch_code ON dbo.lrnpassion_inventory_batches (batch_code) WHERE archived_at IS NULL;
 CREATE INDEX IX_lrnpassion_inventory_batches_product_id_batch_state_expires_at ON dbo.lrnpassion_inventory_batches (product_id, batch_state, expires_at);
 GO
 
@@ -648,9 +679,9 @@ CREATE TABLE dbo.lrnpassion_lrn_buildings (
     map_points NVARCHAR(400) NULL,
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_lrn_buildings_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_lrn_buildings PRIMARY KEY (building_id),
-    CONSTRAINT UQ_lrnpassion_lrn_buildings_building_code UNIQUE (building_code)
+    CONSTRAINT PK_lrnpassion_lrn_buildings PRIMARY KEY (building_id)
 );
+CREATE UNIQUE INDEX UX_lrnpassion_lrn_buildings_building_code ON dbo.lrnpassion_lrn_buildings (building_code) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_lrn_rooms — Delivery & compound map ----
@@ -666,10 +697,10 @@ CREATE TABLE dbo.lrnpassion_lrn_rooms (
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_lrn_rooms_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_lrn_rooms PRIMARY KEY (room_id),
-    CONSTRAINT UQ_lrnpassion_lrn_rooms_building_id_room_code UNIQUE (building_id, room_code),
     CONSTRAINT FK_lrnpassion_lrn_rooms_building_id FOREIGN KEY (building_id) REFERENCES dbo.lrnpassion_lrn_buildings (building_id)
 );
 CREATE INDEX IX_lrnpassion_lrn_rooms_building_id ON dbo.lrnpassion_lrn_rooms (building_id);
+CREATE UNIQUE INDEX UX_lrnpassion_lrn_rooms_building_id_room_code ON dbo.lrnpassion_lrn_rooms (building_id, room_code) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_order_deliveries — Delivery & compound map ----
@@ -716,11 +747,11 @@ CREATE TABLE dbo.lrnpassion_site_sections (
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_site_sections PRIMARY KEY (section_id),
-    CONSTRAINT UQ_lrnpassion_site_sections_section_type UNIQUE (section_type),
-    CONSTRAINT CK_lrnpassion_site_sections_section_type CHECK (section_type IN ('CAROUSEL', 'FEATURED', 'MENU', 'ABOUT', 'EVENTS', 'VISIT', 'REVIEWS', 'GALLERY')),
+    CONSTRAINT CK_lrnpassion_site_sections_section_type CHECK (section_type IN ('CAROUSEL', 'FEATURED', 'MENU', 'ABOUT', 'EVENTS', 'VISIT', 'REVIEWS', 'GALLERY', 'STEPS')),
     CONSTRAINT FK_lrnpassion_site_sections_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_site_sections_updated_by ON dbo.lrnpassion_site_sections (updated_by);
+CREATE UNIQUE INDEX UX_lrnpassion_site_sections_section_type ON dbo.lrnpassion_site_sections (section_type) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_carousel_slides — Home page builder ----
@@ -780,9 +811,10 @@ CREATE TABLE dbo.lrnpassion_featured_items (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_featured_items_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_featured_items PRIMARY KEY (featured_id),
-    CONSTRAINT UQ_lrnpassion_featured_items_product_id UNIQUE (product_id),
     CONSTRAINT FK_lrnpassion_featured_items_product_id FOREIGN KEY (product_id) REFERENCES dbo.lrnpassion_products (product_id)
 );
+CREATE INDEX IX_lrnpassion_featured_items_product_id ON dbo.lrnpassion_featured_items (product_id);
+CREATE UNIQUE INDEX UX_lrnpassion_featured_items_product_id ON dbo.lrnpassion_featured_items (product_id) WHERE archived_at IS NULL;
 GO
 
 /* ---- lrnpassion_site_events — Home page builder ----
@@ -864,7 +896,7 @@ GO
    Café information and options editable by admins (address, hours, delivery fee…). Secrets such as API keys stay in config files, not here. */
 CREATE TABLE dbo.lrnpassion_system_settings (
     setting_key NVARCHAR(60) NOT NULL,
-    setting_value NVARCHAR(1000) NOT NULL,
+    setting_value NVARCHAR(1000) NULL,
     description NVARCHAR(255) NULL,
     updated_by INT NULL,
     updated_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_system_settings_updated_at DEFAULT (SYSDATETIME()),
@@ -875,18 +907,26 @@ CREATE INDEX IX_lrnpassion_system_settings_updated_by ON dbo.lrnpassion_system_s
 GO
 
 /* ---- lrnpassion_cafe_special_days — System & audit ----
-   Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) or open on a usual day off. Archiving a row puts the date back to the usual. */
+   Dates that differ from the usual opening days in Settings: closed all day, a half day with its own hours, or open on a usual day off. Changing a date archives its row and adds a new one; archiving puts the date back to the usual. */
 CREATE TABLE dbo.lrnpassion_cafe_special_days (
+    special_day_id INT IDENTITY(1,1) NOT NULL,
     special_date DATE NOT NULL,
-    is_open BIT NOT NULL CONSTRAINT DF_lrnpassion_cafe_special_days_is_open DEFAULT (0),
+    day_type NVARCHAR(10) NOT NULL,
+    open_time TIME(0) NULL,
+    close_time TIME(0) NULL,
+    reason NVARCHAR(20) NULL,
     note NVARCHAR(100) NULL,
-    updated_by INT NULL,
-    updated_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_cafe_special_days_updated_at DEFAULT (SYSDATETIME()),
+    created_by INT NULL,
+    created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_cafe_special_days_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
-    CONSTRAINT PK_lrnpassion_cafe_special_days PRIMARY KEY (special_date),
-    CONSTRAINT FK_lrnpassion_cafe_special_days_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
+    CONSTRAINT PK_lrnpassion_cafe_special_days PRIMARY KEY (special_day_id),
+    CONSTRAINT CK_lrnpassion_cafe_special_days_day_type CHECK (day_type IN ('CLOSED', 'HALF_DAY', 'OPEN')),
+    CONSTRAINT CK_lrnpassion_cafe_special_days_reason CHECK (reason IN ('PRIVATE_EVENT', 'HOLIDAY', 'STAFF_TRAINING', 'MAINTENANCE', 'OTHER')),
+    CONSTRAINT CK_lrnpassion_cafe_special_days_times CHECK (open_time IS NULL OR close_time IS NULL OR open_time < close_time),
+    CONSTRAINT FK_lrnpassion_cafe_special_days_created_by FOREIGN KEY (created_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
-CREATE INDEX IX_lrnpassion_cafe_special_days_updated_by ON dbo.lrnpassion_cafe_special_days (updated_by);
+CREATE INDEX IX_lrnpassion_cafe_special_days_created_by ON dbo.lrnpassion_cafe_special_days (created_by);
+CREATE UNIQUE INDEX UX_lrnpassion_cafe_special_days_special_date ON dbo.lrnpassion_cafe_special_days (special_date) WHERE archived_at IS NULL;
 GO
 
 /* ==========================================================================

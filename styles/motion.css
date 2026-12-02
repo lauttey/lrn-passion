@@ -1,0 +1,140 @@
+/* ==========================================================================
+   Motion: page transitions, pop-ups, navigation, hover and scroll effects.
+   Loaded last on every page (components/head.php). Everything here runs only when the
+   visitor's device allows motion; with "reduce motion" switched on, pages simply appear.
+   The script side (closing pop-ups, leaving a page, scroll reveal, counting numbers) is in scripts/app.js.
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+  --ease-pop: cubic-bezier(.34, 1.4, .64, 1);
+  --t-fast: .14s;
+  --t-med: .26s;
+  --t-slow: .45s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+  /* ---------- moving between pages ---------- */
+  /* Browsers that support it (Chrome, Edge) cross-fade from page to page; the side menu stays put. */
+  @view-transition { navigation: auto; }
+  .sidenav { view-transition-name: sidenav; }
+  .pubbar { view-transition-name: pubbar; }
+  ::view-transition-old(root) { animation: vt-out .16s ease both; }
+  ::view-transition-new(root) { animation: vt-in .3s var(--ease-out) both; }
+  @keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
+  @keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+
+  /* the page's own content arrives in a short cascade */
+  .topbar-title, .topbar-sub { animation: rise-in var(--t-slow) var(--ease-out) backwards; }
+  .topbar-sub { animation-delay: .05s; }
+  .page > * { animation: rise-in var(--t-slow) var(--ease-out) backwards; }
+  .page > *:nth-child(2) { animation-delay: .05s; }
+  .page > *:nth-child(3) { animation-delay: .1s; }
+  .page > *:nth-child(4) { animation-delay: .15s; }
+  .page > *:nth-child(5) { animation-delay: .2s; }
+  .page > *:nth-child(n+6) { animation-delay: .24s; }
+  .auth-side > *, .noaccess-card, main#main > .hs:first-child .slide-text { animation: rise-in var(--t-slow) var(--ease-out) backwards; }
+  @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+  /* leaving a page in browsers without page transitions (added by app.js just before going) */
+  body.is-leaving .main, body.is-leaving main#main { opacity: 0; transform: translateY(-6px); transition: opacity .14s ease, transform .14s ease; }
+
+  /* landing page: header links glide down to their section instead of jumping */
+  html:has(body.pub) { scroll-behavior: smooth; }
+
+  /* ---------- pop-ups ---------- */
+  .dialog[open], .wizard[open] { animation: pop-in .28s var(--ease-pop) backwards; }
+  .dialog[open]::backdrop, .wizard[open]::backdrop, dialog[open]::backdrop { animation: fade-in .22s ease backwards; }
+  dialog.is-closing { animation: pop-out .15s ease both !important; }
+  dialog.is-closing::backdrop { animation: fade-out .15s ease both !important; }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes pop-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes fade-out { to { opacity: 0; } }
+  /* a pop-up's contents settle in just after it opens */
+  .dialog[open] .dialog-body > * { animation: rise-in .32s var(--ease-out) backwards; animation-delay: .06s; }
+  .dialog[open] .dialog-foot { animation: fade-in .3s ease backwards; animation-delay: .1s; }
+
+  /* drop-down panels (notifications…) */
+  details.dropdown[open] > .dropdown-panel { animation: drop-in .2s var(--ease-out) backwards; transform-origin: top right; }
+  @keyframes drop-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+
+  /* toasts slide in from the side and slide away */
+  .toast { animation: toast-slide .32s var(--ease-pop) backwards; }
+  .toast.is-leaving { animation: toast-away .2s ease both; }
+  @keyframes toast-slide { from { opacity: 0; transform: translateX(24px) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes toast-away { to { opacity: 0; transform: translateX(24px); } }
+
+  /* ---------- navigation ---------- */
+  .navlink { transition: background-color var(--t-fast), color var(--t-fast), padding-left var(--t-med) var(--ease-out); }
+  .navlink svg { transition: transform var(--t-med) var(--ease-pop), color var(--t-fast); }
+  .navlink:hover svg { transform: translateX(2px) scale(1.08); }
+  .navlink.is-active::before { animation: bar-grow .35s var(--ease-pop) backwards; transform-origin: center; }
+  @keyframes bar-grow { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
+  /* phone menu: links cascade in when the drawer opens */
+  body.nav-open .sidenav .navlink { animation: nav-in .3s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 25ms); }
+  @keyframes nav-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+  .sidenav { transition: width .26s var(--ease-out), transform .28s var(--ease-out), visibility .28s; }
+  .main { transition: margin-left .26s var(--ease-out); }
+  /* public header */
+  .pubnav a { transition: background-color var(--t-fast), color var(--t-fast), transform var(--t-fast); }
+  .pubnav a:hover { transform: translateY(-1px); }
+  body.pubnav-open .pubnav { animation: drop-in .24s var(--ease-out) backwards; transform-origin: top; }
+  body.pubnav-open .pubnav a { animation: rise-in .3s var(--ease-out) backwards; }
+  body.pubnav-open .pubnav a:nth-child(2) { animation-delay: .04s; }
+  body.pubnav-open .pubnav a:nth-child(3) { animation-delay: .08s; }
+  body.pubnav-open .pubnav a:nth-child(n+4) { animation-delay: .12s; }
+  /* tabs and segmented switches */
+  .tabs .is-active::after { animation: underline-in .3s var(--ease-out) backwards; transform-origin: left; }
+  @keyframes underline-in { from { transform: scaleX(0); } to { transform: none; } }
+  .segmented span, .segmented .seg-link { transition: background-color var(--t-med) var(--ease-out), box-shadow var(--t-med), color var(--t-fast); }
+
+  /* ---------- things that open and close inside a page ---------- */
+  .sec-item-body:not([hidden]), .tab-panel:not([hidden]), .detail-row:not([hidden]) > *, .map-fallback:not([hidden]),
+  .media-grid:not([hidden]), [data-libgrid]:not([hidden]), .field-error, [data-area-pane]:not([hidden]) {
+    animation: rise-in .28s var(--ease-out) backwards;
+  }
+  /* wizard steps slide in from the side */
+  .wiz-pane:not([hidden]) { animation: step-in .32s var(--ease-out) backwards; }
+  @keyframes step-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+  .form-error:not(:empty) { animation: nudge .38s ease backwards; }
+  @keyframes nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+  .input[aria-invalid="true"] { animation: nudge .32s ease; }
+
+  /* ---------- buttons and cards ---------- */
+  .btn { transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-fast) var(--ease-out), box-shadow var(--t-med); }
+  .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .chip:active { transform: scale(.96); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 16px rgba(27, 128, 72, .25); transform: translateY(-1px); }
+  .icon-btn { transition: background-color var(--t-fast), color var(--t-fast), transform var(--t-fast) var(--ease-out); }
+  .pcard, .ocard, .stat, .kpi, .ev-card, .sec-item, .mini-item, .panel, .my-day, .duty, .tcard, .choice .choice-body, .tpl-card, .type-card {
+    transition: transform var(--t-med) var(--ease-out), box-shadow var(--t-med) var(--ease-out), border-color var(--t-fast), background-color var(--t-fast);
+  }
+  .pcard:hover, .ocard:hover, .ev-card:hover, .stat:hover, .kpi:hover, .tcard:hover, .tpl-card:hover, .type-card:hover:not(:disabled) {
+    transform: translateY(-3px); box-shadow: 0 10px 24px rgba(36, 18, 25, .09);
+  }
+  .mini-item:hover, .sec-item:hover, button.duty:hover, .duty:has(.duty-edit:hover) { box-shadow: 0 4px 12px rgba(36, 18, 25, .07); }
+  .choice input:checked + .choice-body { animation: pick .3s var(--ease-pop); }
+  @keyframes pick { 50% { transform: scale(1.02); } }
+  .switch .track, .switch .track::after { transition: background-color var(--t-med), transform var(--t-med) var(--ease-pop), left var(--t-med) var(--ease-pop); }
+  .grade-pill, .rate-pill, .badge { transition: transform var(--t-fast) var(--ease-pop); }
+  button.grade-pill:hover, .rate-pill:hover { transform: scale(1.06); }
+  .rate-pill { animation: soft-pulse 2.4s ease-in-out infinite; }
+  @keyframes soft-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(27, 128, 72, .0); } 50% { box-shadow: 0 0 0 5px rgba(27, 128, 72, .16); } }
+
+  /* ---------- charts and numbers ---------- */
+  .gs-fill { animation: bar-up .6s var(--ease-out) backwards; transform-origin: bottom; }
+  .gs-col:nth-child(2n) .gs-fill { animation-delay: .04s; }
+  .gs-col:nth-child(3n) .gs-fill { animation-delay: .08s; }
+  .gs-track span, .gs-band-bar span, .progress > span { animation: bar-right .7s var(--ease-out) backwards; transform-origin: left; }
+  @keyframes bar-up { from { transform: scaleY(0); } }
+  @keyframes bar-right { from { transform: scaleX(0); } }
+
+  /* ---------- landing page: sections float up as they scroll into view (app.js adds .reveal / .is-in) ---------- */
+  .reveal { opacity: 0; transform: translateY(22px); transition: opacity .6s var(--ease-out), transform .6s var(--ease-out); transition-delay: calc(var(--i, 0) * 70ms); }
+  .reveal.is-in { opacity: 1; transform: none; }
+  .pcard-photo img, .ev-photo img, .photo-tile img, .gallery img, .about-photo img { transition: transform .6s var(--ease-out); }
+  .pcard:hover .pcard-photo img, .ev-card:hover .ev-photo img, .about-photo:hover img { transform: scale(1.05); }
+}
+
+/* landing page anchors stop below the sticky header (also without motion) */
+.hs[id], #how-to-order, #events, #menu, #about, #visit, #featured, #gallery, #reviews { scroll-margin-top: 76px; }

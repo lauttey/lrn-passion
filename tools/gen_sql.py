@@ -10,6 +10,10 @@ CASCADE = set()  # nothing is ever hard-deleted, so no ON DELETE CASCADE anywher
 DB = "LRNPH_OJT"   # the only database the project may use; its tables are prefixed lrnpassion_
 
 
+
+def archivable(t):
+    return any(c.name == "archived_at" for c in t.cols)
+
 def schema_sql():
     order = topo_order()
     L = []
@@ -26,6 +30,7 @@ def schema_sql():
     L.append("")
     L.append(f"USE {DB};")
     L.append("GO")
+    L.append("SET ANSI_NULLS ON;\nSET QUOTED_IDENTIFIER ON;   -- needed for the filtered unique indexes (unique among rows in use)\nGO")
     L.append("")
     L.append("/* Re-runnable: drop views and tables in reverse dependency order */")
     for v in ["vw_staff_grades", "vw_daily_sales", "vw_product_availability"]:
@@ -52,11 +57,19 @@ def schema_sql():
                 s += f" CONSTRAINT DF_{name}_{c.name} DEFAULT ({c.default})"
             parts.append(s)
         parts.append(f"    CONSTRAINT PK_{name} PRIMARY KEY ({', '.join(t.pk_cols)})")
+        soft = archivable(t)
+        live_uniques = []   # archivable tables: unique only among rows in use, so a re-added item gets a new row
         for c in t.cols:
             if c.unique and not c.pk:
-                parts.append(f"    CONSTRAINT UQ_{name}_{c.name} UNIQUE ({c.name})")
+                if soft:
+                    live_uniques.append((c.name,))
+                else:
+                    parts.append(f"    CONSTRAINT UQ_{name}_{c.name} UNIQUE ({c.name})")
         for u in t.uniques:
-            parts.append(f"    CONSTRAINT UQ_{name}_{'_'.join(u)} UNIQUE ({', '.join(u)})")
+            if soft:
+                live_uniques.append(tuple(u))
+            else:
+                parts.append(f"    CONSTRAINT UQ_{name}_{'_'.join(u)} UNIQUE ({', '.join(u)})")
         for c in t.cols:
             if c.check:
                 vals = ", ".join(f"'{v}'" for v in c.check)
@@ -72,8 +85,10 @@ def schema_sql():
         L.append(");")
         # indexes on FK columns that are not the first PK column
         for c in t.cols:
-            if c.fk and not (c.pk and t.pk_cols[0] == c.name) and not c.unique:
+            if c.fk and not (c.pk and t.pk_cols[0] == c.name) and (soft or not c.unique):
                 L.append(f"CREATE INDEX IX_{name}_{c.name} ON dbo.{name} ({c.name});")
+        for u in live_uniques:
+            L.append(f"CREATE UNIQUE INDEX UX_{name}_{'_'.join(u)} ON dbo.{name} ({', '.join(u)}) WHERE archived_at IS NULL;")
         for cols, where, unique in t.indexes:
             kind = "UNIQUE INDEX UX" if unique else "INDEX IX"
             w = f" WHERE {where}" if where else ""
@@ -237,7 +252,7 @@ def dictionary_md(db):
                 if c.fk:
                     key_.append(f"FK → {table_name(c.fk[0])}.{c.fk[1]}")
                 if c.unique and not c.pk:
-                    key_.append("UQ")
+                    key_.append("UQ (rows in use)" if archivable(t) else "UQ")
                 rule = []
                 if c.identity:
                     rule.append("IDENTITY(1,1)")
@@ -248,7 +263,10 @@ def dictionary_md(db):
                 L.append(f"| `{c.name}` | {c.type} | {'yes' if c.null else 'no'} | {'<br>'.join(key_)} | {'<br>'.join(rule)} | {c.desc} |")
             extra = []
             for u in t.uniques:
-                extra.append(f"Unique together: ({', '.join(u)})")
+                if archivable(t):
+                    extra.append(f"Unique among rows in use (archived_at IS NULL): ({', '.join(u)}); re-adding after archiving adds a new row")
+                else:
+                    extra.append(f"Unique together: ({', '.join(u)})")
             for s, e in t.checks:
                 extra.append(f"Check: `{e}`")
             for cols, where, unique in t.indexes:

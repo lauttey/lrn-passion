@@ -8,10 +8,20 @@ $me = require_page('customer.order');
 
 $cats = categories();
 $byCat = [];
+$favIds = favorite_product_ids((int) $me['user_id']);
+$favs = [];
+$order = 0;
 foreach (catalog() as $p) {
+    $p['_order'] = ++$order;   // its place on the menu, so an un-starred card goes back where it was
+    if (in_array((int) $p['product_id'], $favIds, true)) {
+        $favs[array_search((int) $p['product_id'], $favIds, true)] = $p;   // starred: shown in Favorites, not in its category
+        $byCat[(int) $p['category_id']] ??= [];
+        continue;
+    }
     $byCat[(int) $p['category_id']][] = $p;
 }
-$cats = array_values(array_filter($cats, fn ($c) => !empty($byCat[(int) $c['category_id']])));
+ksort($favs);
+$cats = array_values(array_filter($cats, fn ($c) => isset($byCat[(int) $c['category_id']])));
 $featured = featured_products();
 $live = customer_orders((int) $me['user_id'])['ongoing'];
 $hour = (int) date('G');
@@ -20,7 +30,7 @@ $hours = cafe_hours();
 
 $active = 'customer.order';
 $page_title = 'Menu';
-$page_subtitle = e($greet . ', ' . $me['first_name']) . '. ' . ($hours['is_open'] ? 'Passion is open until ' . e(date('g:i A', strtotime($hours['close']))) . '.' : 'Passion is closed right now.');
+$page_subtitle = e($greet . ', ' . $me['first_name']) . '. ' . ($hours['is_open'] ? 'Passion is open until ' . e(date('g:i A', strtotime($hours['today_close'] ?? $hours['close']))) . '.' : 'Passion is closed right now.');
 $show_cart = true;
 $page_js = ['scripts/cart.js', 'scripts/lrn-map.js', 'scripts/gmap.js', 'scripts/wizard.js', 'scripts/pages/order.js'];
 $page_data = ['menu' => menu_for_js(), 'wizard' => wizard_data($me, 'online')];
@@ -39,6 +49,14 @@ require ROOT_PATH . '/components/app-start.php';
         <span><?= $hours['next_open_text'] ? 'You can still order ahead. We\'ll start on it when we open, ' . e($hours['next_open_text']) . '.' : 'Ordering opens again once the café has new opening days.' ?></span>
     </div>
 </div>
+<?php elseif ($hours['today']['type'] === 'HALF_DAY'): ?>
+<div class="closed-banner is-half" role="status">
+    <span class="closed-icon"><?= icon('clock') ?></span>
+    <div>
+        <strong><?= e($hours['today_note']) ?></strong>
+        <span>Orders after <?= e(date('g:i A', strtotime($hours['today_close']))) ?> are prepared when we open, <?= e(when_text(next_opening(today() . ' ' . $hours['today_close'] . ':00') ?? now())) ?>.</span>
+    </div>
+</div>
 <?php endif; ?>
 <?php if ($live): $o = $live[0]; ?>
 <a class="live-strip" href="<?= e(url('pages/customer/orders.php?id=' . $o['order_id'])) ?>">
@@ -51,29 +69,39 @@ require ROOT_PATH . '/components/app-start.php';
 
 <nav class="catbar" aria-label="Menu sections">
     <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Search the menu" data-menu-search aria-label="Search the menu"></div>
+    <a class="chip chip-fav" href="#favorites" data-catlink<?= $favs ? '' : ' hidden' ?>><?= icon('star') ?>Favorites</a>
     <?php if ($featured): ?><a class="chip" href="#featured" data-catlink>Featured</a><?php endif; ?>
     <?php foreach ($cats as $c): ?>
-    <a class="chip" href="#cat<?= (int) $c['category_id'] ?>" data-catlink><?= e($c['category_name']) ?></a>
+    <a class="chip" href="#cat<?= (int) $c['category_id'] ?>" data-catlink<?= $byCat[(int) $c['category_id']] ? '' : ' hidden' ?>><?= e($c['category_name']) ?></a>
     <?php endforeach; ?>
 </nav>
+
+<section class="sec sec-fav" id="favorites" data-menu-sec data-fav-sec<?= $favs ? '' : ' hidden' ?>>
+    <div class="sec-head"><h2><?= icon('star') ?>Favorites</h2><p>Your starred items. Tap the star on any item to add or remove it.</p></div>
+    <div class="pgrid" data-fav-grid>
+        <?php foreach ($favs as $p): ?>
+            <?= product_card($p, 'order', ['fav' => true, 'order' => $p['_order']]) ?>
+        <?php endforeach; ?>
+    </div>
+</section>
 
 <?php if ($featured): ?>
 <section class="sec" id="featured" data-menu-sec>
     <div class="sec-head"><h2>Featured</h2><p>Picked by the scholars from today's bake</p></div>
     <div class="feature-row">
         <?php foreach ($featured as $p): ?>
-            <?= product_card($p, 'order', ['feature' => true, 'featured_photo' => true, 'tagline' => $p['feature']['tagline'] ?? null]) ?>
+            <?= product_card($p, 'order', ['feature' => true, 'featured_photo' => true, 'tagline' => $p['feature']['tagline'] ?? null, 'fav' => in_array((int) $p['product_id'], $favIds, true)]) ?>
         <?php endforeach; ?>
     </div>
 </section>
 <?php endif; ?>
 
 <?php foreach ($cats as $c): ?>
-<section class="sec" id="cat<?= (int) $c['category_id'] ?>" data-menu-sec>
+<section class="sec" id="cat<?= (int) $c['category_id'] ?>" data-menu-sec data-cat-sec="<?= (int) $c['category_id'] ?>"<?= $byCat[(int) $c['category_id']] ? '' : ' hidden' ?>>
     <div class="sec-head"><h2><?= e($c['category_name']) ?></h2><?php if ($c['description']): ?><p><?= e($c['description']) ?></p><?php endif; ?></div>
     <div class="pgrid">
         <?php foreach ($byCat[(int) $c['category_id']] as $p): ?>
-            <?= product_card($p, 'order') ?>
+            <?= product_card($p, 'order', ['fav' => false, 'order' => $p['_order']]) ?>
         <?php endforeach; ?>
     </div>
 </section>

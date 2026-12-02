@@ -20,10 +20,11 @@ $__hours = cafe_hours();
             <h2>Contact</h2>
             <p><a href="tel:<?= e(preg_replace('/\s+/', '', (string) setting('cafe_phone'))) ?>"><?= e(setting('cafe_phone')) ?></a></p>
             <p><a href="mailto:<?= e(setting('cafe_email')) ?>"><?= e(setting('cafe_email')) ?></a></p>
+            <?php $__social = social_links(); if ($__social): ?>
             <p class="pubfoot-social">
-                <?php if (setting('social_facebook')): ?><a href="<?= e(setting('social_facebook')) ?>" rel="noopener" target="_blank">Facebook</a><?php endif; ?>
-                <?php if (setting('social_instagram')): ?><a href="<?= e(setting('social_instagram')) ?>" rel="noopener" target="_blank">Instagram</a><?php endif; ?>
+                <?php foreach ($__social as $l): ?><a href="<?= e($l['url']) ?>" rel="noopener" target="_blank"><?= e($l['label']) ?></a><?php endforeach; ?>
             </p>
+            <?php endif; ?>
         </div>
         <div>
             <h2>Order</h2>

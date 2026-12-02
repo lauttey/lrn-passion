@@ -90,8 +90,16 @@
     const settings = {};
     if ("autoplay" in d) settings.autoplay = !!d.autoplay;
     if ("min_rating" in d) settings.min_rating = Number(d.min_rating);
+    if (f.querySelector("[name=show_past]")) { settings.show_past = !!d.show_past; settings.past_count = Number(d.past_count || 6); }
     if (f.querySelector("[data-stat-value]")) {
       settings.stats = [0, 1, 2].map((i) => [f.querySelector("[data-stat-value='" + i + "']").value.trim(), f.querySelector("[data-stat-label='" + i + "']").value.trim()]).filter((s) => s[0] || s[1]);
+    }
+    const stepList = f.querySelector("[data-steps]");
+    if (stepList) {
+      settings.steps = [...stepList.querySelectorAll("[data-step]")].map((li) => ({
+        icon: li.querySelector("[data-step-icon]").value, title: li.querySelector("[data-step-title]").value.trim(), text: li.querySelector("[data-step-text]").value.trim(),
+      })).filter((st) => st.title || st.text);
+      settings.button_label = (d.button_label || "").trim();
     }
     if (Object.keys(settings).length) body.settings = settings;
     App.busy(f.querySelector("[type=submit]"), async () => {
@@ -99,6 +107,50 @@
       catch (ex) { App.fail(ex); }
     });
   }));
+
+  // ---------- How to order: the steps editor ----------
+  function syncSteps(list) {
+    const rows = [...list.querySelectorAll("[data-step]")];
+    rows.forEach((li, i) => {
+      li.querySelector("[data-step-num]").textContent = i + 1;
+      li.querySelector("[data-step-move='-1']").disabled = i === 0;
+      li.querySelector("[data-step-move='1']").disabled = i === rows.length - 1;
+      li.querySelector("[data-step-remove]").disabled = rows.length <= 2;
+    });
+    const add = list.parentElement.querySelector("[data-step-add]");
+    add.disabled = rows.length >= 6;
+    add.title = rows.length >= 6 ? "Up to 6 steps" : "";
+  }
+  document.querySelectorAll("[data-steps]").forEach((list) => {
+    const field = list.parentElement;
+    syncSteps(list);
+    field.querySelector("[data-step-add]").addEventListener("click", () => {
+      list.appendChild(field.querySelector("[data-step-template]").content.firstElementChild.cloneNode(true));
+      syncSteps(list);
+      list.lastElementChild.querySelector("[data-step-title]").focus();
+    });
+    list.addEventListener("click", (e) => {
+      const li = e.target.closest("[data-step]");
+      if (!li) return;
+      const mv = e.target.closest("[data-step-move]");
+      if (mv) {
+        if (mv.dataset.stepMove === "-1" && li.previousElementSibling) li.parentNode.insertBefore(li, li.previousElementSibling);
+        else if (mv.dataset.stepMove === "1" && li.nextElementSibling) li.parentNode.insertBefore(li.nextElementSibling, li);
+        syncSteps(list);
+        mv.focus();
+      } else if (e.target.closest("[data-step-remove]")) {
+        const title = li.querySelector("[data-step-title]").value.trim();
+        App.confirm({ title: "Are you sure you want to delete " + (title ? "the step \u201c" + title + "\u201d" : "this step") + "?", text: "It's taken off How to order when you save the section.", confirm: "Delete step", danger: true })
+          .then((ok) => { if (ok) { li.remove(); syncSteps(list); } });
+      }
+    });
+    // the small icon beside each step follows the chosen icon
+    list.addEventListener("change", (e) => {
+      const sel = e.target.closest("[data-step-icon]");
+      if (!sel) return;
+      sel.closest("[data-step]").querySelector("[data-step-preview]").innerHTML = (window.PAGE.stepIcons || {})[sel.value] || "";
+    });
+  });
 
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-sec-move], [data-sec-visible], [data-sec-remove]");
@@ -112,7 +164,7 @@
         await api({ action: "visible", id: secId(t), on: on ? 1 : 0 });
         reloadKeep(label + (on ? " is shown on the page." : " is hidden from the page."), null);
       } else if (t.matches("[data-sec-remove]")) {
-        if (!(await App.confirm({ title: "Remove " + label + "?", text: "It leaves the home page and is archived with its content. Add the same type again to bring it back.", confirm: "Remove section", danger: true }))) return;
+        if (!(await App.confirm({ title: "Are you sure you want to delete the " + label + " section?", text: "It leaves the home page and is archived with its content. Add the same type again to bring it back.", confirm: "Delete section", danger: true }))) return;
         await api({ action: "remove_section", id: secId(t) });
         try { sessionStorage.removeItem(OPEN_KEY); } catch (ex) { /* off */ }
         reloadKeep(label + " was removed.", null);
@@ -129,7 +181,7 @@
         Object.keys(types).map((k) => {
           const on = P.present.includes(k);
           return "<button type='button' class='type-card' data-type='" + k + "'" + (on ? " disabled" : "") + "><strong>" + App.esc(types[k].label) + "</strong><small>" +
-            App.esc(on ? "Already on the page" : types[k].desc) + "</small>" + (P.removed.includes(k) && !on ? "<span class='badge tone-teal'>Restore with its content</span>" : "") + "</button>";
+            App.esc(on ? "Already on the page" : types[k].desc) + "</small>" + "</button>";
         }).join("") + "</div>",
     });
     dlg.body.querySelectorAll("[data-type]:not([disabled])").forEach((b) => b.addEventListener("click", () => {
@@ -156,7 +208,7 @@
   const btnRow = (b) => "<div class='btn-row'><input class='input' data-b-label maxlength='40' placeholder='Order now' value='" + App.esc(b ? b.label : "") + "' aria-label='Button label'>" +
     "<input class='input' data-b-link list='link-targets' maxlength='255' placeholder='pages/customer/order.php or #menu' value='" + App.esc(b ? b.link_url : "") + "' aria-label='Button link'>" +
     "<select class='select' data-b-style aria-label='Button style'>" + opt([["PRIMARY", "Pink"], ["SECONDARY", "Outline"], ["LIGHT", "White"]], b ? b.button_style : "PRIMARY") + "</select>" +
-    "<button type='button' class='icon-btn' data-b-x aria-label='Remove this button'>" + App.icon("x") + "</button></div>";
+    "<button type='button' class='icon-btn is-delete' data-b-x aria-label='Remove this button' title='Remove this button'>" + App.icon("trash") + "</button></div>";
 
   function slideDialog(s, carouselSec) {
     const isNew = !s;
@@ -190,12 +242,19 @@
     sync();
     const btns = f.querySelector("[data-buttons]");
     f.querySelector("[data-b-add]").onclick = () => { if (btns.children.length < 3) btns.insertAdjacentHTML("beforeend", btnRow(null)); };
-    btns.addEventListener("click", (ev) => { const x = ev.target.closest("[data-b-x]"); if (x) x.closest(".btn-row").remove(); });
+    btns.addEventListener("click", async (ev) => {
+      const x = ev.target.closest("[data-b-x]");
+      if (!x) return;
+      const row = x.closest(".btn-row");
+      const label = row.querySelector("[data-b-label]").value.trim();
+      if (!(await App.confirm({ title: "Are you sure you want to delete " + (label ? "the " + label + " button" : "this button") + "?", text: "It's taken off the slide when you save.", confirm: "Delete button", danger: true }))) return;
+      row.remove();
+    });
     dlg.foot.querySelector("[data-x]").onclick = dlg.close;
     const rm = dlg.foot.querySelector("[data-remove]");
     if (rm) rm.onclick = async () => {
       dlg.close();
-      if (!(await App.confirm({ title: "Remove this slide?", text: "It leaves the carousel and is archived.", confirm: "Remove slide", danger: true }))) return;
+      if (!(await App.confirm({ title: "Are you sure you want to delete this slide?", text: "It leaves the carousel. The database keeps it as inactive.", confirm: "Delete slide", danger: true }))) return;
       try { await api({ action: "archive_slide", id: s.slide_id, archive: 1 }); reloadKeep("The slide was removed.", carouselSec); } catch (ex) { App.fail(ex); }
     };
     f.onsubmit = (ev) => {
@@ -261,30 +320,33 @@
 
   // ---------- list clicks ----------
   document.addEventListener("click", async (e) => {
-    const t = e.target.closest("[data-slide-new], [data-slide-edit], [data-slide-move], [data-feat-add], [data-feat-edit], [data-feat-remove], [data-feat-move], [data-event-new], [data-event-edit], [data-event-archive], [data-photo-move], [data-photo-archive]");
+    const t = e.target.closest("[data-slide-new], [data-slide-edit], [data-slide-delete], [data-slide-move], [data-feat-add], [data-feat-edit], [data-feat-remove], [data-feat-move], [data-event-new], [data-event-edit], [data-event-archive], [data-photo-move], [data-photo-archive]");
     if (!t) return;
     const sec = secId(t);
     try {
       if (t.matches("[data-slide-new]")) slideDialog(null, sec);
       else if (t.dataset.slideEdit) slideDialog(P.slides.find((s) => s.slide_id === Number(t.dataset.slideEdit)), sec);
-      else if (t.dataset.slideMove) { await api({ action: "move_slide", id: Number(t.dataset.slideMove), dir: Number(t.dataset.dir) }); reloadKeep("", sec); }
+      else if (t.dataset.slideDelete) {
+        if (!(await App.confirm({ title: "Are you sure you want to delete this slide?", text: "It leaves the carousel. The database keeps it as inactive.", confirm: "Delete slide", danger: true }))) return;
+        await api({ action: "archive_slide", id: Number(t.dataset.slideDelete), archive: 1 }); reloadKeep("The slide was removed.", sec);
+      } else if (t.dataset.slideMove) { await api({ action: "move_slide", id: Number(t.dataset.slideMove), dir: Number(t.dataset.dir) }); reloadKeep("", sec); }
       else if (t.matches("[data-feat-add]")) {
         const sel = secOf(t).querySelector("[data-feat-pick]");
         if (!sel.value) { App.toast("Choose a product to feature.", "error"); return; }
         await api({ action: "feature_add", product_id: Number(sel.value) }); reloadKeep(sel.selectedOptions[0].textContent.split(" · ")[0] + " is featured.", sec);
       } else if (t.dataset.featEdit) featureDialog(P.featured.find((f) => f.product_id === Number(t.dataset.featEdit)), sec);
       else if (t.dataset.featRemove) {
-        if (!(await App.confirm({ title: "Stop featuring " + t.dataset.name + "?", text: "It stays on the menu. Its tagline and photo are kept if you feature it again.", confirm: "Stop featuring" }))) return;
+        if (!(await App.confirm({ title: "Are you sure you want to remove " + t.dataset.name + " from the featured list?", text: "It stays on the menu. Its tagline and photo are kept if you feature it again.", confirm: "Stop featuring" }))) return;
         await api({ action: "feature_remove", product_id: Number(t.dataset.featRemove) }); reloadKeep(t.dataset.name + " is no longer featured.", sec);
       } else if (t.dataset.featMove) { await api({ action: "move_feature", id: Number(t.dataset.featMove), dir: Number(t.dataset.dir) }); reloadKeep("", sec); }
       else if (t.matches("[data-event-new]")) eventDialog(null, sec);
       else if (t.dataset.eventEdit) eventDialog(P.events.find((x) => x.event_id === Number(t.dataset.eventEdit)), sec);
       else if (t.dataset.eventArchive) {
-        if (!(await App.confirm({ title: "Archive " + t.dataset.name + "?", text: "It leaves the home page. Nothing is deleted.", confirm: "Archive event", danger: true }))) return;
-        await api({ action: "archive_event", id: Number(t.dataset.eventArchive) }); reloadKeep(t.dataset.name + " was archived.", sec);
+        if (!(await App.confirm({ title: "Are you sure you want to delete the event " + t.dataset.name + "?", text: "It leaves the home page. The database keeps it as inactive.", confirm: "Delete event", danger: true }))) return;
+        await api({ action: "archive_event", id: Number(t.dataset.eventArchive) }); reloadKeep(t.dataset.name + " was deleted.", sec);
       } else if (t.dataset.photoMove) { await api({ action: "move_photo", id: Number(t.dataset.photoMove), dir: Number(t.dataset.dir) }); reloadKeep("", sec); }
       else if (t.dataset.photoArchive) {
-        if (!(await App.confirm({ title: "Remove this photo from the gallery?", text: "The file stays on the site, so you can add it again.", confirm: "Remove photo" }))) return;
+        if (!(await App.confirm({ title: "Are you sure you want to delete this photo from the gallery?", text: "It leaves the gallery. The file stays on the site, so you can add it again.", confirm: "Delete photo", danger: true }))) return;
         await api({ action: "archive_photo", id: Number(t.dataset.photoArchive) }); reloadKeep("Photo removed from the gallery.", sec);
       }
     } catch (ex) { App.fail(ex); }

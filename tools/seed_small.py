@@ -1,11 +1,13 @@
 """
-A small starting data set for SQL Server: three accounts (customer, staff, admin) and no more than three rows per
-table, all consistent with each other. Writes database/reset-small.sql, which clears every lrnpassion_ table in
+A small starting data set for SQL Server: the three demo accounts (customer, staff, admin) plus two more scholars, and
+at least three rows in every table (a few tables need more to stay consistent), all consistent with each other. Writes database/reset-small.sql, which clears every lrnpassion_ table in
 LRNPH_OJT and loads this data instead.
 
     python3 tools/seed_small.py [YYYY-MM-DD]      (the date the data is built around; default today)
 
 Two lookups keep all their rows because the app needs every value: order_statuses (7) and system_settings.
+lrn_buildings has only two real buildings (LRN 1 and LRN 2); its third row is an archived placeholder, so the map
+still shows two.
 """
 import datetime as dt
 import json
@@ -28,6 +30,9 @@ tables = {name: [] for name in T}
 
 def row(table, **values):
     cols = [c.name for c in T[table].cols]
+    pk = T[table].pk_cols
+    if len(pk) == 1 and T[table].col(pk[0]).identity and pk[0] not in values:
+        values[pk[0]] = len(tables[table]) + 1
     unknown = set(values) - set(cols)
     assert not unknown, (table, unknown)
     r = {c: values.get(c) for c in cols}
@@ -35,9 +40,10 @@ def row(table, **values):
     return r
 
 
-# ───── accounts: 1 admin, 2 staff (a scholar), 3 customer; every password is passion123
+# ───── accounts: 1 admin, 2 staff (a scholar), 3 customer, plus two more scholars (4, 5); every password is passion123
 U = by("users", "email")
-ACCOUNTS = [(1, "admin@passion.test", 3), (2, "staff@passion.test", 2), (3, "customer@passion.test", 1)]
+ACCOUNTS = [(1, "admin@passion.test", 3), (2, "staff@passion.test", 2), (3, "customer@passion.test", 1),
+            (4, "kristine.villanueva@passion.test", 2), (5, "joshua.ramos@passion.test", 2)]
 for uid, email, role in ACCOUNTS:
     src = U[email]
     row("users", user_id=uid, first_name=src["first_name"], last_name=src["last_name"], email=email, contact_number=src["contact_number"],
@@ -54,8 +60,10 @@ ADMIN, STAFF, CUST = 1, 2, 3
 # ───── scholars, stations, shifts, schedule and grades
 for r in full["scholar_batches"]:
     row("scholar_batches", **r)
-sch = next(s for s in full["scholars"] if s["user_id"] == U["staff@passion.test"]["user_id"])
-row("scholars", **{**sch, "scholar_id": 1, "user_id": STAFF})
+SCHOLARS = [(STAFF, "staff@passion.test"), (4, "kristine.villanueva@passion.test"), (5, "joshua.ramos@passion.test")]
+for i, (uid, email) in enumerate(SCHOLARS, start=1):
+    sch = next(s for s in full["scholars"] if s["user_id"] == U[email]["user_id"])
+    row("scholars", **{**sch, "scholar_id": i, "user_id": uid})
 for r in full["stations"][:3]:
     row("stations", **r)
 for r in full["shifts"]:
@@ -66,6 +74,18 @@ for i, (d, shift, station, grade, note) in enumerate([(-3, 1, 1, 90, "Quick and 
         assigned_by=ADMIN, is_automatic=0, created_at=at(d - 7, "16:00"), updated_at=None, archived_at=None)
     row("duty_assignment_stations", assignment_id=i, station_id=station, archived_at=None)
     row("duty_grades", grade_id=i, assignment_id=i, grade=grade, remarks=note, graded_by=ADMIN, graded_at=at(d, "17:30"), updated_at=None)
+# the two other scholars worked the same days, on the other stations
+for who, plan in [(4, [(-2, 1, 3, 88, "Kept the oven on time."), (-1, 2, 1, 84, "Busy bar; keep the cups stocked.")]),
+                  (5, [(-2, 2, 1, 91, "Fast and friendly at the bar."), (-1, 1, 2, 79, "Count the cash drawer twice.")])]:
+    for d, shift, station, grade, note in plan:
+        i = len(tables["duty_assignments"]) + 1
+        row("duty_assignments", assignment_id=i, staff_id=who, duty_date=day(d), duty_type="WORK", shift_id=shift, notes=None,
+            assigned_by=ADMIN, is_automatic=0, created_at=at(d - 7, "16:00"), updated_at=None, archived_at=None)
+        row("duty_assignment_stations", assignment_id=i, station_id=station, archived_at=None)
+        row("duty_grades", grade_id=i, assignment_id=i, grade=grade, remarks=note, graded_by=ADMIN, graded_at=at(d, "17:30"), updated_at=None)
+# days whose Automatic option was tried and switched back to hand-set (0), so no day re-plans itself
+for d in (-3, -2, -1):
+    row("schedule_days", duty_date=day(d), is_automatic=0, updated_by=ADMIN, updated_at=at(d - 2, "15:00"))
 
 # ───── menu: butter croissant (stocked in batches), americano (sizes and add-ons), beef tapa bowl (made to order)
 P = by("products", "product_id")
@@ -85,11 +105,18 @@ for i, (gid, aid) in enumerate([(1, 1), (3, 7), (4, 9)], start=1):     # Tempera
     row("addons", **{**A[aid], "addon_id": i, "addon_group_id": i, "sort_order": 1})
     row("product_addon_groups", product_id=2, addon_group_id=i, archived_at=None)
 
+# ───── the customer starred the croissant
+for i, pid in enumerate([1, 2, 3], start=1):
+    row("customer_favorites", user_id=3, product_id=pid, created_at=at(-6 + i, "08:00"), archived_at=None)
+
 # ───── stock: croissants ready today and a frozen batch
 row("inventory_batches", batch_id=1, batch_code=f"BCH-{DAY:%y%m%d}-VIE-BCR-1", product_id=1, batch_state="READY", parent_batch_id=None,
     quantity_made=12, quantity_on_hand=10, made_at=at(0, "06:30"), expires_at=at(1, "06:30"), notes=None, created_by=STAFF, created_at=at(0, "06:30"), archived_at=None)
 row("inventory_batches", batch_id=2, batch_code=f"BCH-{DAY:%y%m%d}-VIE-BCR-2", product_id=1, batch_state="FROZEN", parent_batch_id=None,
-    quantity_made=30, quantity_on_hand=30, made_at=at(-1, "17:00"), expires_at=at(29, "17:00"), notes=None, created_by=STAFF, created_at=at(-1, "17:00"), archived_at=None)
+    quantity_made=30, quantity_on_hand=24, made_at=at(-1, "17:00"), expires_at=at(29, "17:00"), notes=None, created_by=STAFF, created_at=at(-1, "17:00"), archived_at=None)
+row("inventory_batches", batch_id=3, batch_code=f"BCH-{DAY:%y%m%d}-VIE-BCR-3", product_id=1, batch_state="READY", parent_batch_id=2,
+    quantity_made=6, quantity_on_hand=6, made_at=at(0, "07:00"), expires_at=at(1, "07:00"), notes="Baked from the freezer for the morning rush",
+    created_by=4, created_at=at(0, "07:00"), archived_at=None)
 
 # ───── three new orders for the board, all "Order placed"
 cu = U["customer@passion.test"]
@@ -134,18 +161,74 @@ for oid, channel, otype, (method, pstatus), items, taker, fee in ORDERS:
 row("inventory_movements", movement_id=1, batch_id=1, movement_type="PRODUCED", quantity_change=12, order_item_id=None, performed_by=STAFF, remarks=None, moved_at=at(0, "06:30"))
 row("inventory_movements", movement_id=2, batch_id=2, movement_type="PRODUCED", quantity_change=30, order_item_id=None, performed_by=STAFF, remarks=None, moved_at=at(-1, "17:00"))
 row("inventory_movements", movement_id=3, batch_id=1, movement_type="SOLD", quantity_change=-2, order_item_id=1, performed_by=CUST, remarks=None, moved_at=placed[1])
+row("inventory_movements", movement_id=4, batch_id=2, movement_type="BAKED_OUT", quantity_change=-6, order_item_id=None, performed_by=4, remarks="Baked for the morning rush", moved_at=at(0, "07:00"))
+row("inventory_movements", movement_id=5, batch_id=3, movement_type="BAKED_IN", quantity_change=6, order_item_id=None, performed_by=4, remarks=None, moved_at=at(0, "07:00"))
 evt = full["paymongo_webhook_events"][0]
 row("paymongo_webhook_events", **{**evt, "webhook_event_id": 1, "payment_id": 2, "paymongo_event_id": "evt_SmallDemo0000000000002",
                                   "payload": "{}", "received_at": placed[2], "processed_at": placed[2]})
+# PayMongo sent the same payment again (a retry): kept, but not processed twice
+row("paymongo_webhook_events", **{**evt, "webhook_event_id": 2, "payment_id": 2, "paymongo_event_id": "evt_SmallDemo0000000000002b",
+                                  "payload": "{}", "processing_status": "IGNORED", "received_at": at(0, "08:57"), "processed_at": at(0, "08:57")})
+
+# ───── three earlier orders by the customer: completed, then rated (made-to-order items, so no stock moves)
+AMER, TAPA = 2, 3
+PAST = [
+    # id, days ago, type, (method, channel), items [(product, size, qty, unit)], fee, rating, comment, show on home
+    (4, -7, "DELIVERY", ("PAYMONGO", "gcash"), [(AMER, 2, 2, 85.0)], 0.0, 5, "Still hot when it reached the lobby. Thank you!", 1),
+    (5, -5, "DELIVERY", ("CASH", None), [(TAPA, None, 2, 120.0), (AMER, 1, 1, 70.0)], 49.0, 4, "Tasty tapa. The runner called before arriving.", 1),
+    (6, -3, "PICKUP", ("CASH", None), [(TAPA, None, 1, 120.0)], 0.0, 5, None, 0),
+]
+for oid, d, otype, (method, channel), items, fee, stars, comment, show in PAST:
+    t0 = dt.datetime.fromisoformat(at(d, "11:30"))
+    ts = lambda m: (t0 + dt.timedelta(minutes=m)).strftime("%Y-%m-%d %H:%M:%S")
+    sub = sum(q * u for _, _, q, u in items)
+    online = method == "PAYMONGO"
+    row("orders", order_id=oid, order_number=f"PSN-{DAY + dt.timedelta(days=d):%y%m%d}-{oid:04d}", customer_id=CUST, order_channel="ONLINE",
+        order_type=otype, status_id=6, customer_first_name=cu["first_name"], customer_last_name=cu["last_name"], contact_number=cu["contact_number"],
+        payment_status="PAID", subtotal=sub, delivery_fee=fee, total_amount=sub + fee, customer_notes=None, taken_by=None,
+        placed_at=ts(1 if online else 0), completed_at=ts(40), cancelled_at=None, cancelled_by=None, cancel_reason=None,
+        created_at=ts(0), updated_at=ts(180))
+    for pid, size, qty, unit in items:
+        item_id += 1
+        p = P[dict((n, o) for n, o in PRODUCTS)[pid]]
+        row("order_items", order_item_id=item_id, order_id=oid, product_id=pid, size_id=size, product_name=p["product_name"],
+            size_name=tables["product_sizes"][size - 1]["size_name"] if size else None, unit_price=unit, quantity=qty, line_total=unit * qty,
+            from_frozen_qty=0, special_instructions=None)
+    steps = ([(1, CUST, 0, None)] if online else []) + [(2, None if online else CUST, 1 if online else 0, None), (3, STAFF, 6, None),
+             (4, STAFF, 25, "Out for delivery" if otype == "DELIVERY" else None), (5, STAFF, 40, "Delivered" if otype == "DELIVERY" else "Picked up"),
+             (6, CUST, 180, f"{stars} stars")]
+    for status, who, m, rem in steps:
+        row("order_status_history", history_id=len(tables["order_status_history"]) + 1, order_id=oid, status_id=status, changed_by=who,
+            remarks=rem, changed_at=ts(m))
+    row("payments", payment_id=oid, order_id=oid, payment_method=method, payment_channel=channel, amount=sub + fee, amount_tendered=None,
+        change_given=None, payment_status="PAID", paymongo_checkout_session_id=f"cs_SmallDemo{oid:015d}" if online else None,
+        paymongo_payment_id=f"pay_SmallDemo{oid:014d}" if online else None, checkout_url=None, received_by=None if online else STAFF,
+        paid_at=ts(1 if online else 40), failure_reason=None, created_at=ts(0), updated_at=ts(1 if online else 40))
+    if online:
+        row("paymongo_webhook_events", **{**evt, "webhook_event_id": len(tables["paymongo_webhook_events"]) + 1, "payment_id": oid,
+                                          "paymongo_event_id": f"evt_SmallDemo{oid:015d}", "payload": "{}", "received_at": ts(1), "processed_at": ts(1)})
+    row("order_ratings", order_id=oid, rating=stars, comment=comment, show_on_home=show, rated_at=ts(180))
+    row("notifications", notification_id=len(tables["notifications"]) + 1, user_id=CUST, order_id=oid,
+        title="Delivered" if otype == "DELIVERY" else "Ready for pick-up",
+        message=("Your order was handed over. Enjoy!" if otype == "DELIVERY" else "Show your order ID at the counter."), is_read=1, created_at=ts(25 if otype != "DELIVERY" else 40))
 
 # delivery of order 2 to LRN 2 · Finance; three rooms on the map (placeholders, like the full demo)
 for r in full["lrn_buildings"]:
     row("lrn_buildings", **r)
+# only LRN 1 and LRN 2 are real; this third row is an archived placeholder, so the map still shows two buildings
+row("lrn_buildings", **{**full["lrn_buildings"][1], "building_id": 3, "building_code": "OLD", "building_name": "Old annex (archived placeholder)",
+                        "description": "Not a real building. Archived, so it never shows on the map.", "sort_order": 3, "archived_at": at(-30, "09:00")})
 R = by("lrn_rooms", "room_id")
 for i, old in enumerate([17, 1, 12], start=1):                      # Passion café counter, Lobby, Finance
     row("lrn_rooms", **{**R[old], "room_id": i, "sort_order": i})
 row("order_deliveries", order_id=2, delivery_area="LRN", address_text="LRN 2, Finance (2nd floor)", city=None, latitude=None, longitude=None,
     room_id=3, department="Finance", landmark=None, runner_id=None, dispatched_at=None, delivered_at=None)
+
+row("order_deliveries", order_id=4, delivery_area="LRN", address_text="LRN 1, Lobby & guard desk (Ground)", city=None, latitude=None, longitude=None,
+    room_id=2, department="Reception", landmark="Leave it with the guard", runner_id=STAFF, dispatched_at=at(-7, "11:55"), delivered_at=at(-7, "12:10"))
+md = full["order_deliveries"][0]       # a real Pampanga pin from the full demo
+row("order_deliveries", order_id=5, delivery_area="MAP", address_text=md["address_text"], city=md["city"], latitude=md["latitude"],
+    longitude=md["longitude"], room_id=None, department=None, landmark=md["landmark"], runner_id=4, dispatched_at=at(-5, "11:55"), delivered_at=at(-5, "12:10"))
 
 # chat on order 2
 for i, (side, who, body, mins) in enumerate([("CUSTOMER", CUST, "Hi! Can you bring it to the Finance pantry?", 1),
@@ -155,6 +238,10 @@ for i, (side, who, body, mins) in enumerate([("CUSTOMER", CUST, "Hi! Can you bri
         sent_at=(dt.datetime.fromisoformat(placed[2]) + dt.timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S"))
 row("order_message_reads", order_id=2, user_id=CUST, last_read_message_id=3, read_at=at(0, "09:00"))
 row("order_message_reads", order_id=2, user_id=STAFF, last_read_message_id=2, read_at=at(0, "08:58"))
+# the runner's message on order 5, read by both sides
+row("order_messages", message_id=4, order_id=5, sender_id=4, sender_side="STAFF", body="Hi! I'm on the way, about 10 minutes.", sent_at=at(-5, "11:58"))
+row("order_message_reads", order_id=5, user_id=CUST, last_read_message_id=4, read_at=at(-5, "11:59"))
+row("order_message_reads", order_id=5, user_id=4, last_read_message_id=4, read_at=at(-5, "11:58"))
 
 # ───── home page: carousel, featured products, visit
 for i, t in enumerate(["CAROUSEL", "FEATURED", "VISIT"], start=1):
@@ -172,6 +259,12 @@ for r in full["site_events"]:
     row("site_events", **r)
 for r in full["gallery_photos"][:3]:
     row("gallery_photos", **r)
+
+# ───── opening calendar: a half day, Christmas and New Year's Day
+for r in full["cafe_special_days"][:2]:
+    row("cafe_special_days", **{**r, "created_by": ADMIN})
+row("cafe_special_days", special_day_id=3, special_date=f"{DAY.year + (1 if DAY.month == 12 else 0)}-01-01", day_type="CLOSED", open_time=None,
+    close_time=None, reason="HOLIDAY", note="New Year's Day", created_by=ADMIN, created_at=at(-10, "09:10"), archived_at=None)
 
 # ───── system
 for r in full["system_settings"]:
@@ -195,11 +288,15 @@ def main():
          "   La Rose Noire Passion — clear the database and load a small starting set",
          "   Runs in LRNPH_OJT and only touches the lrnpassion_ tables.",
          "   Clears every lrnpassion_ table, restarts their ids, and loads:",
-         "     - 3 accounts (password passion123 for all):",
-         "         admin@passion.test     Admin",
-         "         staff@passion.test     Staff (a scholar)",
-         "         customer@passion.test  Customer",
-         "     - at most 3 rows in every other table; order_statuses and system_settings keep all their rows",
+         "     - 5 accounts (password passion123 for all):",
+         "         admin@passion.test                Admin",
+         "         staff@passion.test                Staff (a scholar)",
+         "         customer@passion.test             Customer",
+         "         kristine.villanueva@passion.test  Staff (a scholar)",
+         "         joshua.ramos@passion.test         Staff (a scholar)",
+         "     - at least 3 rows in every table; order_statuses and system_settings keep all their rows",
+         "     - lrn_buildings: LRN 1 and LRN 2, plus an archived placeholder (the map still shows two)",
+         "   Needs the current table design: run upgrade-soft-delete.sql first if you haven't.",
          "   ========================================================================== */",
          "USE LRNPH_OJT;", "GO", "SET NOCOUNT ON;", "GO", "BEGIN TRANSACTION;"]
     for name in reversed(order):
@@ -219,8 +316,8 @@ def main():
     open(path, "w", encoding="utf-8-sig").write(sql)
     counts = {n: len(r) for n, r in tables.items()}
     print(path, "·", sum(counts.values()), "rows")
-    print({n: c for n, c in counts.items() if c > 3})
-    print("empty:", [n for n, c in counts.items() if c == 0])
+    print("rows per table:", counts)
+    print("under 3:", [n for n, c in counts.items() if c < 3])
 
 
 if __name__ == "__main__":

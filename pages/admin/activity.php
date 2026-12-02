@@ -11,7 +11,7 @@ usort($logs, fn ($a, $b) => [$b['created_at'], (int) $b['audit_id']] <=> [$a['cr
 $logs = array_slice($logs, 0, 1500);
 $modules = array_values(array_unique(array_map(fn ($l) => $l['module'], $logs)));
 sort($modules);
-$actions = ['CREATE' => 'Added', 'UPDATE' => 'Changed', 'ARCHIVE' => 'Archived', 'RESTORE' => 'Restored', 'STATUS_CHANGE' => 'Order status', 'PAYMENT' => 'Payment',
+$actions = ['CREATE' => 'Added', 'UPDATE' => 'Changed', 'ARCHIVE' => 'Deleted', 'RESTORE' => 'Restored', 'STATUS_CHANGE' => 'Order status', 'PAYMENT' => 'Payment',
     'GRADE' => 'Grade', 'LOGIN' => 'Signed in', 'LOGOUT' => 'Signed out', 'LOGIN_FAILED' => 'Sign-in failed'];
 $tone = ['CREATE' => 'ok', 'UPDATE' => 'info', 'ARCHIVE' => 'muted', 'RESTORE' => 'teal', 'STATUS_CHANGE' => 'rose', 'PAYMENT' => 'ok', 'GRADE' => 'warn',
     'LOGIN' => 'muted', 'LOGOUT' => 'muted', 'LOGIN_FAILED' => 'bad'];

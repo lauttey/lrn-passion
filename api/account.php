@@ -11,6 +11,8 @@ api_run(function (array $in) {
         case 'save':
             save_profile($me, $in);
             return [];
+        case 'favorite':
+            return ['favorites' => set_favorite($me, (int) ($in['product_id'] ?? 0), !empty($in['on']))];
         case 'read_notifications':
             read_notifications((int) $me['user_id']);
             return [];

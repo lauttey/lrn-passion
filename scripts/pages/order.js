@@ -56,11 +56,11 @@
     setTimeout(() => Cart.openPicker(Number(m[1])), 300);
   }
 
-  // search
+  // search (also re-run after a card moves in or out of Favorites, so empty sections hide)
   const q = document.querySelector("[data-menu-search]");
   const empty = document.querySelector("[data-search-empty]");
-  if (q) q.addEventListener("input", () => {
-    const needle = q.value.trim().toLowerCase();
+  const applyFilter = () => {
+    const needle = q ? q.value.trim().toLowerCase() : "";
     let shown = 0;
     document.querySelectorAll("[data-menu-sec]").forEach((sec) => {
       let n = 0;
@@ -71,9 +71,53 @@
       });
       sec.hidden = n === 0 || (needle && sec.id === "featured");
       if (!sec.hidden) shown += n;
+      const chip = document.querySelector("[data-catlink][href='#" + sec.id + "']");
+      if (chip) chip.hidden = sec.querySelectorAll(".pcard").length === 0;
     });
-    empty.hidden = shown > 0;
+    if (empty) empty.hidden = shown > 0;
+  };
+  if (q) q.addEventListener("input", applyFilter);
+
+  // Favorites: the star on a card moves it into the Favorites group at the top (and back to its category when
+  // un-starred). Saved to the account (api/account.php, favorite): un-starring archives the row, starring adds one.
+  const favGrid = document.querySelector("[data-fav-grid]");
+  const moveCard = (pid, on) => {
+    const card = Array.from(document.querySelectorAll(".pcard[data-product='" + pid + "']")).find((c) => c.closest("[data-fav-grid], [data-cat-sec]"));
+    if (!card || !favGrid) return;
+    if (on) favGrid.prepend(card);
+    else {
+      const grid = document.querySelector("[data-cat-sec='" + card.dataset.cat + "'] .pgrid");
+      if (!grid) return;
+      const after = Array.from(grid.querySelectorAll(".pcard")).find((c) => Number(c.dataset.order) > Number(card.dataset.order));
+      grid.insertBefore(card, after || grid.querySelector(".add-tile"));
+    }
+    card.classList.remove("is-moved"); void card.offsetWidth; card.classList.add("is-moved");
+  };
+  const paintStar = (pid, on) => document.querySelectorAll("[data-fav='" + pid + "']").forEach((b) => {
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.title = on ? "In your Favorites" : "Add to Favorites";
   });
+  document.addEventListener("click", async (e) => {
+    const star = e.target.closest("[data-fav]");
+    if (!star) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pid = Number(star.dataset.fav);
+    const on = star.getAttribute("aria-pressed") !== "true";
+    const name = (Cart.menu[pid] || {}).name || "It";
+    paintStar(pid, on);
+    moveCard(pid, on);
+    applyFilter();
+    try {
+      await App.api("api/account.php", { action: "favorite", product_id: pid, on: on ? 1 : 0 });
+      App.toast(on ? name + " is in your Favorites." : name + " went back to its category.");
+    } catch (ex) {
+      paintStar(pid, !on);
+      moveCard(pid, !on);
+      applyFilter();
+      App.fail(ex);
+    }
+  }, true);
 
   // highlight the category in view
   const links = Array.from(document.querySelectorAll("[data-catlink]"));

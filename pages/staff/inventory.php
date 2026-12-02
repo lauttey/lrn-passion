@@ -154,7 +154,7 @@ require ROOT_PATH . '/components/app-start.php';
                                     <?php if ($b['batch_state'] === 'FROZEN' && !$b['is_expired'] && !$b['is_empty']): ?><button type="button" class="btn btn-sm" data-bake="<?= (int) $b['batch_id'] ?>"><?= icon('oven') ?>Bake</button><?php endif; ?>
                                     <?php if (!$b['is_empty']): ?><button type="button" class="btn btn-sm<?= $b['is_expired'] ? ' btn-danger' : '' ?>" data-write-off="<?= (int) $b['batch_id'] ?>"><?= icon('trash-off') ?><?= $b['is_expired'] ? 'Record expired' : 'Write off' ?></button><?php endif; ?>
                                     <button type="button" class="btn btn-sm btn-ghost" data-adjust="<?= (int) $b['batch_id'] ?>" title="Correct the count"><?= icon('sliders') ?>Count</button>
-                                    <?php if ($b['is_empty']): ?><button type="button" class="btn btn-sm btn-ghost" data-archive-batch="<?= (int) $b['batch_id'] ?>" title="Hide this used-up batch"><?= icon('archive') ?>Archive</button><?php endif; ?>
+                                    <?php if ($b['is_empty']): ?><button type="button" class="btn btn-sm btn-ghost is-delete" data-archive-batch="<?= (int) $b['batch_id'] ?>" title="Delete this used-up batch from the list (kept in the database)"><?= icon('trash') ?>Delete</button><?php endif; ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>

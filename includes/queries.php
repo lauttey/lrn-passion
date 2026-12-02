@@ -176,6 +176,63 @@ function catalog(bool $withArchived = false): array
     return $cache[$key] = $out;
 }
 
+/** Social media and shop platforms admins can link to from Café details (key => name shown). */
+const SOCIAL_PLATFORMS = ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'tiktok' => 'TikTok', 'youtube' => 'YouTube', 'x' => 'X (Twitter)',
+    'threads' => 'Threads', 'messenger' => 'Messenger', 'viber' => 'Viber', 'whatsapp' => 'WhatsApp', 'telegram' => 'Telegram', 'linkedin' => 'LinkedIn',
+    'shopee' => 'Shopee', 'lazada' => 'Lazada', 'grabfood' => 'GrabFood', 'foodpanda' => 'foodpanda', 'website' => 'Website', 'other' => 'Other'];
+
+/**
+ * The café's social links, in order: [['platform' => 'facebook', 'label' => 'Facebook', 'url' => 'https://…'], …].
+ * All optional. Kept as JSON in the social_links setting; before that existed, the two old settings
+ * social_facebook and social_instagram are read instead.
+ */
+function social_links(): array
+{
+    $raw = setting('social_links');
+    if ($raw === null) {
+        $out = [];
+        foreach (['facebook' => 'social_facebook', 'instagram' => 'social_instagram'] as $p => $k) {
+            if (trim((string) setting($k)) !== '') {
+                $out[] = ['platform' => $p, 'label' => SOCIAL_PLATFORMS[$p], 'url' => trim((string) setting($k))];
+            }
+        }
+        return $out;
+    }
+    $out = [];
+    foreach ((array) json_decode((string) $raw, true) as $l) {
+        if (!empty($l['url'])) {
+            $p = isset(SOCIAL_PLATFORMS[$l['platform'] ?? '']) ? $l['platform'] : 'other';
+            $out[] = ['platform' => $p, 'label' => $p === 'other' ? (string) ($l['label'] ?? 'Link') : SOCIAL_PLATFORMS[$p], 'url' => (string) $l['url']];
+        }
+    }
+    return $out;
+}
+
+/** Add-on groups for the Menu admin: each with its choices (in order) and how many products use it. */
+function addon_groups_admin(): array
+{
+    $liveProducts = array_flip(array_map(fn ($p) => (int) $p['product_id'], live_rows('products')));
+    $uses = [];
+    foreach (live_rows('product_addon_groups') as $l) {
+        if (isset($liveProducts[(int) $l['product_id']])) {
+            $uses[(int) $l['addon_group_id']] = ($uses[(int) $l['addon_group_id']] ?? 0) + 1;
+        }
+    }
+    $addons = group_by(live_rows('addons'), 'addon_group_id');
+    $out = [];
+    foreach (sort_by(live_rows('addon_groups'), 'sort_order') as $g) {
+        $gid = (int) $g['addon_group_id'];
+        $opts = sort_by($addons[$gid] ?? [], 'sort_order');
+        $out[] = [
+            'id' => $gid, 'name' => $g['group_name'], 'type' => $g['selection_type'], 'required' => (int) $g['is_required'] === 1,
+            'max' => $g['max_selections'] !== null ? (int) $g['max_selections'] : null, 'uses' => $uses[$gid] ?? 0,
+            'choices' => array_map(fn ($a) => ['id' => (int) $a['addon_id'], 'name' => $a['addon_name'], 'price' => (float) $a['price'], 'available' => (int) $a['is_available'] === 1], $opts),
+            'options' => array_map(fn ($a) => $a['addon_name'] . ((float) $a['price'] ? ' +' . money_short($a['price']) : ''), $opts),
+        ];
+    }
+    return $out;
+}
+
 /** Featured products in order (products that are archived drop out). */
 function featured_products(): array
 {
@@ -735,7 +792,7 @@ function staff_members(bool $includeArchived = false): array
             $ids[(int) $ur['user_id']] = true;
         }
     }
-    $scholars = index_by(rows('scholars'), 'user_id');
+    $scholars = index_by(live_rows('scholars'), 'user_id');
     $batches = index_by(rows('scholar_batches'), 'batch_id');
     $out = [];
     foreach (rows('users') as $u) {
@@ -842,6 +899,195 @@ function staff_grades(int $userId, int $limit = 30): array
     return ['grades' => array_slice($out, 0, $limit), 'average' => $avg, 'count' => count($out)];
 }
 
+/**
+ * One staff member's grade summary for the pop-up on Schedule & grades.
+ * Filters ($f): period = all | month | range; month = YYYY-MM; from / to = YYYY-MM-DD;
+ * station_id (shifts that included that station), shift_id.
+ * Returns the overall numbers, a trend (by month, or by day inside one month), averages per station and per shift,
+ * the café average for the same filters, and every graded shift newest first.
+ */
+function staff_grade_summary(int $userId, array $f = []): array
+{
+    $user = null;
+    foreach (staff_members(true) as $s) {
+        if ((int) $s['user_id'] === $userId) {
+            $user = $s;
+        }
+    }
+    if (!$user) {
+        throw new UserError('That staff member was not found.');
+    }
+
+    // which dates the filter covers
+    $period = in_array($f['period'] ?? '', ['month', 'range'], true) ? $f['period'] : 'all';
+    $from = null;
+    $to = null;
+    $month = null;
+    if ($period === 'month') {
+        $month = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($f['month'] ?? '')) ? $f['month'] : date('Y-m');
+        $from = $month . '-01';
+        $to = date('Y-m-t', strtotime($from));
+    } elseif ($period === 'range') {
+        $isDate = fn ($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) && strtotime($v);
+        $from = $isDate($f['from'] ?? null) ? $f['from'] : null;
+        $to = $isDate($f['to'] ?? null) ? $f['to'] : null;
+        if ($from && $to && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+    }
+    $stationId = (int) ($f['station_id'] ?? 0);
+    $shiftId = (int) ($f['shift_id'] ?? 0);
+
+    $shifts = index_by(rows('shifts'), 'shift_id');
+    $stations = index_by(rows('stations'), 'station_id');
+    $links = group_by(live_rows('duty_assignment_stations'), 'assignment_id');
+    $grades = index_by(rows('duty_grades'), 'assignment_id');
+    $inDates = fn (string $d) => (!$from || $d >= $from) && (!$to || $d <= $to);
+
+    $mine = [];       // this person's graded shifts that match every filter
+    $cafe = [];       // everyone's grades that match the same filters (for comparison)
+    $months = [];     // months in which this person has any grade (for the month picker)
+    $ungraded = 0;
+    $leave = 0;
+    $worked = 0;
+    foreach (live_rows('duty_assignments') as $a) {
+        $own = (int) $a['staff_id'] === $userId;
+        $g = $grades[$a['assignment_id']] ?? null;
+        if ($own && $g) {
+            $months[substr($a['duty_date'], 0, 7)] = true;
+        }
+        if (!$inDates($a['duty_date'])) {
+            continue;
+        }
+        if ($a['duty_type'] === 'LEAVE') {
+            $leave += $own && !$stationId && !$shiftId ? 1 : 0;
+            continue;
+        }
+        $stIds = array_map(fn ($l) => (int) $l['station_id'], $links[$a['assignment_id']] ?? []);
+        if (($stationId && !in_array($stationId, $stIds, true)) || ($shiftId && (int) $a['shift_id'] !== $shiftId)) {
+            continue;
+        }
+        $shift = $a['shift_id'] ? ($shifts[$a['shift_id']] ?? null) : null;
+        if ($g) {
+            $cafe[] = (int) $g['grade'];
+        }
+        if (!$own) {
+            continue;
+        }
+        if (!shift_ended($a, $shift)) {
+            continue;
+        }
+        $worked++;
+        if (!$g) {
+            $ungraded++;
+            continue;
+        }
+        $sts = [];
+        foreach ($stIds as $sid) {
+            if (isset($stations[$sid])) {
+                $sts[] = $stations[$sid];
+            }
+        }
+        usort($sts, fn ($x, $y) => (int) $x['sort_order'] <=> (int) $y['sort_order']);
+        $mine[] = [
+            'assignment_id' => (int) $a['assignment_id'],
+            'date' => $a['duty_date'],
+            'grade' => (int) $g['grade'],
+            'remarks' => (string) ($g['remarks'] ?? ''),
+            'grader' => user_name((int) $g['graded_by']),
+            'shift_id' => $shift ? (int) $shift['shift_id'] : null,
+            'shift' => $shift['shift_name'] ?? '',
+            'stations' => array_map(fn ($s) => ['id' => (int) $s['station_id'], 'name' => $s['station_name'], 'short' => $s['short_name'], 'color' => $s['color_hex']], $sts),
+        ];
+    }
+    usort($mine, fn ($x, $y) => strcmp($y['date'], $x['date']));
+
+    $avg = fn (array $n) => $n ? round(array_sum($n) / count($n), 1) : null;
+    $values = array_column($mine, 'grade');
+
+    // trend: by day inside one month, otherwise by month
+    $trend = [];
+    if ($period === 'month') {
+        foreach (array_reverse($mine) as $m) {
+            $trend[] = ['key' => $m['date'], 'label' => fmt_date($m['date'], 'j'), 'title' => fmt_date($m['date'], 'D, M j'), 'avg' => $m['grade'], 'count' => 1];
+        }
+    } else {
+        $byMonth = [];
+        foreach ($mine as $m) {
+            $byMonth[substr($m['date'], 0, 7)][] = $m['grade'];
+        }
+        ksort($byMonth);
+        foreach ($byMonth as $k => $n) {
+            $trend[] = ['key' => $k, 'label' => fmt_date($k . '-01', 'M'), 'title' => fmt_date($k . '-01', 'F Y'),
+                'avg' => $avg($n), 'count' => count($n), 'min' => min($n), 'max' => max($n)];
+        }
+    }
+
+    $group = function (callable $keys) use ($mine, $avg) {
+        $out = [];
+        foreach ($mine as $m) {
+            foreach ($keys($m) as $k => $meta) {
+                $out[$k] = ($out[$k] ?? $meta) + ['grades' => []];
+                $out[$k]['grades'][] = $m['grade'];
+            }
+        }
+        foreach ($out as &$o) {
+            $o['avg'] = $avg($o['grades']);
+            $o['count'] = count($o['grades']);
+            unset($o['grades']);
+        }
+        unset($o);
+        usort($out, fn ($a, $b) => $b['avg'] <=> $a['avg']);
+        return $out;
+    };
+    $byStation = $group(function ($m) {
+        $k = [];
+        foreach ($m['stations'] as $s) {
+            $k[$s['id']] = ['name' => $s['name'], 'color' => $s['color']];
+        }
+        return $k;
+    });
+    $byShift = $group(fn ($m) => $m['shift_id'] ? [$m['shift_id'] => ['name' => $m['shift']]] : []);
+
+    $bands = ['ok' => 0, 'info' => 0, 'warn' => 0, 'bad' => 0];
+    foreach ($values as $v) {
+        $bands[grade_tone($v)]++;
+    }
+
+    $monthList = array_keys($months);
+    rsort($monthList);
+    $sc = $user['scholar'];
+    return [
+        'staff' => [
+            'id' => $userId,
+            'name' => $user['name'],
+            'initials' => initials($user['name']),
+            'sub' => $sc ? trim(($sc['batch']['batch_name'] ?? 'Scholar') . ' · ' . $sc['scholar_no']) : 'Staff',
+            'training' => $sc ? fmt_date($sc['training_start']) . ' to ' . fmt_date($sc['training_end']) : null,
+        ],
+        'filter' => ['period' => $period, 'month' => $month, 'from' => $from, 'to' => $to, 'station_id' => $stationId ?: null, 'shift_id' => $shiftId ?: null],
+        'period_label' => $period === 'month' ? fmt_date($from, 'F Y')
+            : ($period === 'range' && ($from || $to) ? ($from ? fmt_date($from) : 'Start') . ' – ' . ($to ? fmt_date($to) : 'today') : 'All time'),
+        'months' => array_map(fn ($m) => ['value' => $m, 'label' => fmt_date($m . '-01', 'F Y')], $monthList),
+        'summary' => [
+            'average' => $avg($values),
+            'count' => count($values),
+            'highest' => $values ? max($values) : null,
+            'lowest' => $values ? min($values) : null,
+            'ungraded' => $ungraded,
+            'worked' => $worked,
+            'leave' => $leave,
+            'cafe_average' => $avg($cafe),
+        ],
+        'bands' => $bands,
+        'trend' => $trend,
+        'trend_by' => $period === 'month' ? 'day' : 'month',
+        'by_station' => $byStation,
+        'by_shift' => $byShift,
+        'grades' => $mine,
+    ];
+}
+
 /** Training progress of a scholar, 0–1, by date. */
 function training_progress(?array $scholar): ?float
 {
@@ -938,8 +1184,8 @@ function home_reviews(int $minRating = 4, int $count = 3): array
 
 // ── Opening hours ──
 // Settings keep one opening and closing time (cafe_hours: "days text|07:00|19:00") and the usual opening days
-// (cafe_open_days: ISO weekdays "1,2,3,4,5,6"). cafe_special_days lists dates that differ: closed on a usual
-// open day, or open on a usual day off. Orders can be placed while the café is closed; they are prepared from
+// (cafe_open_days: ISO weekdays "1,2,3,4,5,6"). cafe_special_days lists dates that differ: closed all day,
+// a half day with its own hours, or open on a usual day off. Orders can be placed while the café is closed; they are prepared from
 // the next opening.
 
 const WEEKDAY_NAMES = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
@@ -1001,54 +1247,74 @@ function weekdays_text(array $days): string
     return implode(', ', $parts);
 }
 
-/** Dates that differ from the usual days: date => ['open' => bool, 'note' => ?string]. */
+const SPECIAL_DAY_REASONS = ['PRIVATE_EVENT' => 'Private event', 'HOLIDAY' => 'Holiday', 'STAFF_TRAINING' => 'Staff training',
+    'MAINTENANCE' => 'Maintenance', 'OTHER' => 'Other'];
+
+/**
+ * Dates that differ from the usual days: date => [type CLOSED|HALF_DAY|OPEN, open (bool), from, to ('07:00'),
+ * reason, reason_label, note, id].
+ */
 function cafe_special_days(): array
 {
     $out = [];
-    foreach (live_rows('cafe_special_days') as $d) {
-        $out[$d['special_date']] = ['open' => (bool) (int) $d['is_open'], 'note' => $d['note']];
+    [$usualOpen, $usualClose] = cafe_times();
+    foreach (sort_by(live_rows('cafe_special_days'), 'special_day_id') as $d) {
+        $type = $d['day_type'] ?? 'CLOSED';
+        $from = !empty($d['open_time']) ? substr($d['open_time'], 0, 5) : $usualOpen;
+        $to = !empty($d['close_time']) ? substr($d['close_time'], 0, 5) : $usualClose;
+        $out[$d['special_date']] = ['id' => (int) $d['special_day_id'], 'type' => $type, 'open' => $type !== 'CLOSED',
+            'from' => $type === 'CLOSED' ? null : $from, 'to' => $type === 'CLOSED' ? null : $to,
+            'reason' => $d['reason'] ?: null, 'reason_label' => SPECIAL_DAY_REASONS[$d['reason'] ?? ''] ?? null, 'note' => $d['note']];
     }
     return $out;
 }
 
-/** Is the café open at all on $date (Y-m-d)? With the note of a special date. */
+/**
+ * The café's day on $date (Y-m-d): open at all, its hours (from/to), and for a special date its type, reason and note.
+ */
 function cafe_day(string $date): array
 {
     $special = cafe_special_days()[$date] ?? null;
     if ($special) {
-        return ['open' => $special['open'], 'note' => $special['note'], 'special' => true];
+        return $special + ['special' => true];
     }
-    return ['open' => in_array((int) date('N', strtotime($date)), cafe_open_weekdays(), true), 'note' => null, 'special' => false];
+    [$open, $close] = cafe_times();
+    $isOpen = in_array((int) date('N', strtotime($date)), cafe_open_weekdays(), true);
+    return ['type' => $isOpen ? 'USUAL' : 'DAY_OFF', 'open' => $isOpen, 'from' => $isOpen ? $open : null, 'to' => $isOpen ? $close : null,
+        'reason' => null, 'reason_label' => null, 'note' => null, 'special' => false];
 }
 
-/** Opening and closing time ('07:00', '19:00'). */
+/** The usual opening and closing time ('07:00', '19:00'). */
 function cafe_times(): array
 {
     [, $open, $close] = array_pad(explode('|', (string) setting('cafe_hours', 'Mon–Sun|07:00|19:00')), 3, '');
     return [$open ?: '07:00', $close ?: '19:00'];
 }
 
-/** Is the café open at $at (Y-m-d H:i:s)? */
+/** Is the café open at $at (Y-m-d H:i:s)? Half days use their own hours. */
 function cafe_open_at(string $at): bool
 {
-    [$open, $close] = cafe_times();
+    $day = cafe_day(substr($at, 0, 10));
     $t = substr($at, 11, 5);
-    return cafe_day(substr($at, 0, 10))['open'] && $t >= $open && $t < $close;
+    return $day['open'] && $t >= $day['from'] && $t < $day['to'];
 }
 
 /** The next time the café opens at or after $from (Y-m-d H:i:s), or null when nothing in the next 60 days. */
 function next_opening(string $from): ?string
 {
-    [$open] = cafe_times();
+    if (cafe_open_at($from)) {
+        return $from;
+    }
     $date = substr($from, 0, 10);
     for ($i = 0; $i <= 60; $i++) {
         $d = date('Y-m-d', strtotime("$date +$i days"));
-        if (!cafe_day($d)['open']) {
+        $day = cafe_day($d);
+        if (!$day['open']) {
             continue;
         }
-        $at = $d . ' ' . $open . ':00';
-        if ($at >= $from || ($i === 0 && cafe_open_at($from))) {
-            return $at >= $from ? $at : $from;
+        $at = $d . ' ' . $day['from'] . ':00';
+        if ($at >= $from) {
+            return $at;
         }
     }
     return null;
@@ -1084,11 +1350,17 @@ function cafe_hours(): array
     $isOpen = cafe_open_at($now);
     $next = $isOpen ? null : next_opening($now);
     $today = cafe_day(today());
+    $why = $today['note'] ?: $today['reason_label'];
     return $h = [
         'days' => $days, 'open' => $open, 'close' => $close, 'is_open' => $isOpen,
         'text' => $days . ', ' . date('g:i A', strtotime($open)) . ' – ' . date('g:i A', strtotime($close)),
         'next_open' => $next, 'next_open_text' => $next ? when_text($next) : null,
-        'today_note' => !$today['open'] ? $today['note'] : null,
+        'today' => $today,
+        // today's hours (a half day closes early): what "open until" uses
+        'today_open' => $today['from'], 'today_close' => $today['to'],
+        'today_note' => !$today['open'] ? $why : ($today['type'] === 'HALF_DAY'
+            ? 'Half day today: open ' . date('g:i A', strtotime($today['from'])) . ' – ' . date('g:i A', strtotime($today['to'])) . ($why ? " ({$why})" : '')
+            : null),
     ];
 }
 
@@ -1103,6 +1375,16 @@ function order_start_at(array $o): string
         return $placed;
     }
     return next_opening($placed) ?? $placed;
+}
+
+// ───────────────────────────── favorites ─────────────────────────────
+
+/** Product ids the customer starred (still in use), newest first. */
+function favorite_product_ids(int $userId): array
+{
+    $mine = array_filter(live_rows('customer_favorites'), fn ($f) => (int) $f['user_id'] === $userId);
+    usort($mine, fn ($a, $b) => strcmp($b['created_at'], $a['created_at']) ?: (int) $b['favorite_id'] <=> (int) $a['favorite_id']);
+    return array_values(array_unique(array_map(fn ($f) => (int) $f['product_id'], $mine)));
 }
 
 // ───────────────────────────── notifications ─────────────────────────────
@@ -1125,7 +1407,7 @@ function users_full(): array
 {
     $roles = index_by(rows('roles'), 'role_id');
     $links = group_by(rows('user_roles'), 'user_id');
-    $scholars = index_by(rows('scholars'), 'user_id');
+    $scholars = index_by(live_rows('scholars'), 'user_id');
     $batches = index_by(rows('scholar_batches'), 'batch_id');
     $out = [];
     foreach (rows('users') as $u) {

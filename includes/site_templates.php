@@ -77,6 +77,24 @@ return [
         ],
         'defaults' => ['heading' => 'What customers say', 'subheading' => 'From rated orders', 'settings' => ['min_rating' => 4]],
     ],
+    'STEPS' => [
+        'label' => 'How to order', 'icon' => 'steps',
+        'description' => 'The steps to order online, 2 to 6 of them, each with an icon, a title and a short line, plus a button to start ordering.',
+        'templates' => [
+            'cards' => ['label' => 'Numbered cards', 'description' => 'Each step as a card in one row.'],
+            'path' => ['label' => 'Connected path', 'description' => 'Round icons joined by a line.'],
+            'list' => ['label' => 'Heading beside a list', 'description' => 'The heading and button on the left, the steps listed on the right.'],
+        ],
+        'defaults' => ['heading' => 'How to order', 'subheading' => 'From our counter to you in a few easy steps', 'settings' => [
+            'button_label' => 'Start your order',
+            'steps' => [
+                ['icon' => 'menu-book', 'title' => 'Pick from the menu', 'text' => 'Choose your bread, pastries and coffee, with sizes and add-ons. The menu shows what is ready now.'],
+                ['icon' => 'truck', 'title' => 'Choose how you get it', 'text' => 'Pick it up, eat in, or have a runner bring it to your room in La Rose Noire. We also deliver around Pampanga.'],
+                ['icon' => 'cash', 'title' => 'Pay your way', 'text' => 'Pay in cash when you get your order, or pay online when you check out.'],
+                ['icon' => 'chat', 'title' => 'Track your order', 'text' => 'Follow each step live and chat with the café. Give your order ID at the counter.'],
+            ],
+        ]],
+    ],
     'GALLERY' => [
         'label' => 'Gallery', 'icon' => 'image',
         'description' => 'Photos from the café, the kitchen and events.',

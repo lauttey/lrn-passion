@@ -74,9 +74,53 @@
     if (same) same.qty += qty; else Cart.lines.push(l);
     Cart.save();
     if (!silent) {
-      if (!P.cartQuiet || p.avail === "TAKES_LONGER") App.toast("Added " + qty + " × " + p.name + (p.avail === "TAKES_LONGER" ? ". It's baked to order, about " + (p.bake || 20) + " min more." : "."));
+      const slow = p.avail === "TAKES_LONGER" ? "Baked to order, about " + (p.bake || 20) + " min more" : "";
+      if (P.cartQuiet) { if (slow) App.toast("Added " + qty + " × " + p.name + ". " + slow + "."); }
+      else if (!Cart.bubble(p, qty, slow)) App.toast("Added " + qty + " × " + p.name + (slow ? ". " + slow : "") + ".");
       document.querySelectorAll("[data-cart-open]").forEach((b) => { b.classList.remove("cart-bump"); void b.offsetWidth; b.classList.add("cart-bump"); });
     }
+    return true;
+  };
+  /**
+   * The "[photo] 2×" speech bubble beside the Cart item in the side panel (or above the phone cart bar) when
+   * something is added. Returns false when neither is on screen, so the caller falls back to a toast.
+   */
+  let bubbleEl = null, bubbleTimer = 0;
+  const onScreen = (el) => {
+    if (!el || el.hidden) return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight ? r : null;
+  };
+  Cart.bubble = (p, qty, slow) => {
+    const nav = document.querySelector(".sidenav .navlink-cart");
+    const bar = document.querySelector("[data-cartbar]");
+    let r = onScreen(nav), side = "right";
+    if (!r) { r = onScreen(bar); side = "top"; }
+    if (!r) return false;
+    if (!bubbleEl) {
+      bubbleEl = document.createElement("div");
+      bubbleEl.className = "cart-bubble";
+      bubbleEl.setAttribute("role", "status");
+      bubbleEl.setAttribute("aria-live", "polite");
+      document.body.appendChild(bubbleEl);
+    }
+    bubbleEl.innerHTML = "<span class='cart-bubble-img'><img src='" + App.esc(p.image) + "' alt=''></span>" +
+      "<span class='cart-bubble-text'><strong>" + qty + "×</strong>" + (slow ? "<small>" + App.esc(slow) + "</small>" : "") + "</span>" +
+      "<span class='visually-hidden'>" + App.esc("Added " + qty + " " + p.name + " to the cart") + "</span>";
+    bubbleEl.title = qty + " × " + p.name;
+    bubbleEl.className = "cart-bubble is-" + side;
+    bubbleEl.style.left = bubbleEl.style.top = bubbleEl.style.bottom = bubbleEl.style.right = "";
+    const h = bubbleEl.offsetHeight, w = bubbleEl.offsetWidth;
+    if (side === "right") {
+      bubbleEl.style.left = Math.round(r.right + 12) + "px";
+      bubbleEl.style.top = Math.round(r.top + r.height / 2 - h / 2) + "px";
+    } else {
+      bubbleEl.style.left = Math.round(Math.min(window.innerWidth - w - 12, Math.max(12, r.right - w - 8))) + "px";
+      bubbleEl.style.top = Math.round(r.top - h - 12) + "px";
+    }
+    bubbleEl.classList.remove("is-on"); void bubbleEl.offsetWidth; bubbleEl.classList.add("is-on");
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => bubbleEl.classList.remove("is-on"), slow ? 3800 : 2200);
     return true;
   };
   Cart.setQty = (key, qty) => {

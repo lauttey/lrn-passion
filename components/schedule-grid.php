@@ -3,6 +3,7 @@
  * The café schedule, shared by the staff Schedule page and the admin Schedule & grades page.
  * Days are columns, staff are rows, and each cell shows that day's shift and stations (a scholar can have
  * several stations in one day). Admins also assign days, mark leave and grade finished shifts 0–100.
+ * Grades are private: on the staff view each person sees only their own grades and week average.
  */
 
 /** "6 AM", "12:30 PM" */
@@ -58,8 +59,8 @@ function station_legend(): string
     return $h . '<span class="duty-leave legend-leave">On leave</span></div>';
 }
 
-/** One cell of the grid. */
-function duty_cell(?array $a, array $user, string $date, bool $admin): string
+/** One cell of the grid. $showGrade: false hides the grade (staff only see their own grades, not other people's). */
+function duty_cell(?array $a, array $user, string $date, bool $admin, bool $showGrade = true): string
 {
     if (!$a) {
         if ($admin) {
@@ -82,12 +83,16 @@ function duty_cell(?array $a, array $user, string $date, bool $admin): string
     $body = '<span class="duty-shift">' . e($a['shift']['shift_name'] ?? '') . ' · ' . e(shift_span($a['shift'])) . $auto . '</span><span class="duty-stations">' . $chips . '</span>';
     $h = '<div class="duty' . ($a['ended'] ? ' is-ended' : '') . '">';
     $h .= $admin ? '<button type="button" class="duty-edit" data-edit-duty="' . $payload . '" title="Change this day">' . $body . '</button>' : $body;
-    if ($a['grade']) {
+    if ($a['grade'] && !$showGrade) {
+        // someone else's grade on the staff view: private, so nothing is shown
+    } elseif ($a['grade']) {
         $g = (int) $a['grade']['grade'];
         $label = $g . '<small>/100</small>';
         $title = 'Graded by ' . ($a['grader'] ?: 'an admin') . ($a['grade']['remarks'] ? ': ' . $a['grade']['remarks'] : '');
         $h .= $admin
-            ? '<button type="button" class="grade-pill tone-' . grade_tone($g) . '" data-grade="' . (int) $a['assignment_id'] . '" data-value="' . $g . '" data-remarks="' . e($a['grade']['remarks'] ?? '') . '" title="' . e($title) . ' · click to change">' . $label . '</button>'
+            ? '<button type="button" class="grade-pill tone-' . grade_tone($g) . '" data-grade="' . (int) $a['assignment_id'] . '" data-value="' . $g . '" data-remarks="' . e($a['grade']['remarks'] ?? '') . '"'
+                . ' data-who="' . e($user['first_name']) . '" data-day="' . e(fmt_date($date, 'D M j')) . '" title="' . e($title) . ' · click to change" aria-label="' . e($user['first_name'] . '\'s grade ' . $g . ' out of 100 on ' . fmt_date($date, 'D M j') . '. Change it') . '">'
+                . $label . '<span class="grade-edit-ico">' . icon('edit') . '</span></button>'
             : '<span class="grade-pill tone-' . grade_tone($g) . '" title="' . e($title) . '">' . $label . '</span>';
     } elseif ($a['ended'] && $admin) {
         $h .= '<button type="button" class="rate-pill" data-grade="' . (int) $a['assignment_id'] . '" data-who="' . e($user['first_name']) . '" data-day="' . e(fmt_date($date, 'D M j')) . '">' . icon('star') . 'Rate</button>';
@@ -133,12 +138,19 @@ function schedule_grid(array $sched, bool $admin, int $meId): string
     }
     foreach ($sched['rows'] as $r) {
         $u = $r['user'];
+        // grades are private: admins see everyone's, staff only their own
+        $showGrades = $admin || (int) $u['user_id'] === $meId;
         $sub = $u['scholar'] ? ($u['scholar']['batch']['batch_name'] ?? 'Scholar') : 'Staff';
-        $h .= '<tr class="' . ((int) $u['user_id'] === $meId ? 'is-me' : '') . '"><th scope="row" class="who"><div class="who-in"><span class="avatar avatar-sm">' . e(initials($u['name'])) . '</span><div>'
+        $whoInner = '<span class="avatar avatar-sm">' . e(initials($u['name'])) . '</span><div>'
             . '<strong>' . e($u['name']) . ((int) $u['user_id'] === $meId ? ' <span class="faint">(you)</span>' : '') . '</strong>'
-            . '<small>' . e($sub) . ($r['week_avg'] !== null ? ' · avg <b class="tone-text-' . grade_tone((int) $r['week_avg']) . '">' . (int) $r['week_avg'] . '</b>' : '') . '</small></div></div></th>';
+            . '<small>' . e($sub) . ($showGrades && $r['week_avg'] !== null ? ' · week avg <b class="tone-text-' . grade_tone((int) $r['week_avg']) . '">' . (int) $r['week_avg'] . '</b>' : '') . '</small></div>';
+        // admins: the name opens that person's grade summary (scripts/pages/schedule-admin.js)
+        $who = $admin
+            ? '<button type="button" class="who-in who-btn" data-staff-summary="' . (int) $u['user_id'] . '" title="See ' . e($u['first_name']) . '\'s grade summary">' . $whoInner . '<span class="who-go">' . icon('chevron-right') . '</span></button>'
+            : '<div class="who-in">' . $whoInner . '</div>';
+        $h .= '<tr class="' . ((int) $u['user_id'] === $meId ? 'is-me' : '') . '"><th scope="row" class="who">' . $who . '</th>';
         foreach ($sched['days'] as $d) {
-            $h .= '<td class="' . ($d === $today ? 'is-today' : '') . '"><div class="scell">' . duty_cell($r['cells'][$d] ?? null, $u, $d, $admin) . '</div></td>';
+            $h .= '<td class="' . ($d === $today ? 'is-today' : '') . '"><div class="scell">' . duty_cell($r['cells'][$d] ?? null, $u, $d, $admin, $showGrades) . '</div></td>';
         }
         $h .= '</tr>';
     }

@@ -7,7 +7,7 @@ require __DIR__ . '/includes/bootstrap.php';
 require ROOT_PATH . '/components/home-sections.php';
 
 $sections = array_values(array_filter(site_sections(), fn ($s) => (int) $s['is_visible']));
-$labels = ['FEATURED' => 'Featured', 'MENU' => 'Menu', 'ABOUT' => 'About', 'EVENTS' => 'Events', 'VISIT' => 'Visit', 'REVIEWS' => 'Reviews', 'GALLERY' => 'Gallery'];
+$labels = ['STEPS' => 'How to order', 'FEATURED' => 'Featured', 'MENU' => 'Menu', 'ABOUT' => 'About', 'EVENTS' => 'Events', 'VISIT' => 'Visit', 'REVIEWS' => 'Reviews', 'GALLERY' => 'Gallery'];
 $public_links = [];
 foreach ($sections as $s) {
     if (isset($labels[$s['section_type']]) && !in_array($s['section_type'], ['REVIEWS', 'GALLERY'], true)) {
@@ -29,6 +29,7 @@ require ROOT_PATH . '/components/public-header.php';
     <?php endif; ?>
 </main>
 <?php require ROOT_PATH . '/components/public-footer.php'; ?>
+<?php require ROOT_PATH . '/components/assistant.php'; ?>
 <script src="<?= e(asset('scripts/app.js')) ?>"></script>
 <script src="<?= e(asset('scripts/home.js')) ?>"></script>
 </body>

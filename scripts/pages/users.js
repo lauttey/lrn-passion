@@ -1,6 +1,6 @@
 /* ==========================================================================
    Admin users: add a Staff or Admin account, edit an account (roles stack:
-   Customer + Staff + Admin), scholar details for staff, archive and restore.
+   Customer + Staff + Admin), scholar details for staff, delete (soft).
    ========================================================================== */
 (function () {
   "use strict";
@@ -19,10 +19,10 @@
     const firstBatch = P.batches.find((b) => b.status === "ONGOING") || P.batches[0] || {};
     const body =
       "<div class='form-grid'>" +
-      "<div class='field'><label for='u-first'>First name</label><input class='input' id='u-first' name='first_name' maxlength='50' required value='" + App.esc(u.first_name) + "'></div>" +
-      "<div class='field'><label for='u-last'>Last name</label><input class='input' id='u-last' name='last_name' maxlength='50' required value='" + App.esc(u.last_name) + "'></div>" +
-      "<div class='field'><label for='u-email'>E-mail</label><input class='input' id='u-email' name='email' type='email' maxlength='150' required value='" + App.esc(u.email) + "'></div>" +
-      "<div class='field'><label for='u-phone'>Mobile</label><input class='input' id='u-phone' name='contact_number' type='tel' maxlength='20' value='" + App.esc(u.contact_number || "") + "' placeholder='0917 555 0100'></div>" +
+      "<div class='field'><label for='u-first'>First name</label><input class='input' id='u-first' name='first_name' maxlength='50' required data-check='name' data-label='first name' value='" + App.esc(u.first_name) + "'></div>" +
+      "<div class='field'><label for='u-last'>Last name</label><input class='input' id='u-last' name='last_name' maxlength='50' required data-check='name' data-label='last name' value='" + App.esc(u.last_name) + "'></div>" +
+      "<div class='field'><label for='u-email'>E-mail</label><input class='input' id='u-email' name='email' type='email' maxlength='150' required data-check='email' value='" + App.esc(u.email) + "'></div>" +
+      "<div class='field'><label for='u-phone'>Mobile</label><input class='input' id='u-phone' name='contact_number' type='tel' maxlength='20' data-check='mobile' data-required inputmode='tel' value='" + App.esc(u.contact_number || "") + "' placeholder='0917 555 0100'></div>" +
       "</div>" +
       "<h3 class='pe-h'>Roles <small>One account can hold more than one role</small></h3><div class='role-boxes'>" +
       "<label class='role-box check'><input type='checkbox' name='roles' value='STAFF'" + (has("STAFF") ? " checked" : "") + "><span><strong>Staff</strong><small>Orders board, POS, inventory and the café schedule</small></span></label>" +
@@ -33,7 +33,7 @@
       "<div data-scholar-wrap><label class='check' style='margin-top:14px'><input type='checkbox' name='is_scholar' data-single" + (u.scholar ? " checked" : "") + "><span>This staff member is a scholar in training</span></label>" +
       "<div class='scholar-fields form-grid' data-scholar style='margin-top:10px'>" +
       "<div class='field'><label for='u-batch'>Batch</label><select class='select' id='u-batch' name='batch_id'>" + P.batches.map((b) => "<option value='" + b.id + "' data-start='" + b.start + "' data-end='" + b.end + "'" + ((s.batch_id || firstBatch.id) === b.id ? " selected" : "") + ">" + App.esc(b.name) + "</option>").join("") + "</select></div>" +
-      "<div class='field'><label for='u-sno'>Scholar ID</label><input class='input' id='u-sno' name='scholar_no' maxlength='30' value='" + App.esc(s.scholar_no || "") + "' placeholder='SCH-2026B-011'></div>" +
+      "<div class='field'><label for='u-sno'>Scholar ID</label><input class='input' id='u-sno' name='scholar_no' maxlength='30' data-check='scholar' data-required value='" + App.esc(s.scholar_no || "") + "' placeholder='SCH-2026B-011'></div>" +
       "<div class='field'><label for='u-ts'>Training starts</label><input class='input' id='u-ts' name='training_start' type='date' value='" + App.esc(s.training_start || firstBatch.start || "") + "'></div>" +
       "<div class='field'><label for='u-te'>Training ends</label><input class='input' id='u-te' name='training_end' type='date' value='" + App.esc(s.training_end || firstBatch.end || "") + "'></div>" +
       "<div class='field'><label for='u-tst'>Training status</label><select class='select' id='u-tst' name='training_status'>" + STATUS.map(([v, l]) => "<option value='" + v + "'" + ((s.training_status || "IN_TRAINING") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></div>" +
@@ -83,8 +83,8 @@
     const ar = e.target.closest("[data-archive-user]");
     if (ar) {
       const archive = ar.dataset.archive === "1";
-      if (archive && !(await App.confirm({ title: "Archive " + ar.dataset.name + "?", text: "They can't sign in and leave the schedule lists. Their orders, grades and history stay. You can restore the account later.", confirm: "Archive account", danger: true }))) return;
-      try { await App.api("api/users.php", { action: "archive", user_id: Number(ar.dataset.archiveUser), archive: archive ? 1 : 0 }); App.reloadWith((archive ? "Archived " : "Restored ") + ar.dataset.name + "."); }
+      if (archive && !(await App.confirm({ title: "Are you sure you want to delete " + ar.dataset.name + "'s account?", text: "They can't sign in and disappear from the lists. Their orders, grades and history stay, and the database keeps the account as inactive. The e-mail can be used again for a new account.", confirm: "Delete account", danger: true }))) return;
+      try { await App.api("api/users.php", { action: "archive", user_id: Number(ar.dataset.archiveUser), archive: archive ? 1 : 0 }); App.reloadWith("Deleted " + ar.dataset.name + "'s account."); }
       catch (ex) { App.fail(ex); }
     }
   });

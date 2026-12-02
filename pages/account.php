@@ -22,9 +22,9 @@ require ROOT_PATH . '/components/app-start.php';
         <div class="panel-head"><h2>Profile</h2></div>
         <div class="panel-body stack">
             <div class="form-grid">
-                <div class="field"><label for="p-first">First name</label><input class="input" id="p-first" name="first_name" value="<?= e($me['first_name']) ?>" required></div>
-                <div class="field"><label for="p-last">Last name</label><input class="input" id="p-last" name="last_name" value="<?= e($me['last_name']) ?>" required></div>
-                <div class="field span-2"><label for="p-phone">Mobile number</label><input class="input" id="p-phone" name="contact_number" type="tel" value="<?= e($me['contact_number']) ?>"></div>
+                <div class="field"><label for="p-first">First name</label><input class="input" id="p-first" name="first_name" value="<?= e($me['first_name']) ?>" required data-check="name" data-label="first name" maxlength="50"></div>
+                <div class="field"><label for="p-last">Last name</label><input class="input" id="p-last" name="last_name" value="<?= e($me['last_name']) ?>" required data-check="name" data-label="last name" maxlength="50"></div>
+                <div class="field span-2"><label for="p-phone">Mobile number</label><input class="input" id="p-phone" name="contact_number" type="tel" data-check="mobile" data-required inputmode="tel" maxlength="20" value="<?= e($me['contact_number']) ?>"></div>
                 <div class="field span-2"><label for="p-email">E-mail</label><input class="input" id="p-email" value="<?= e($me['email']) ?>" readonly><span class="help">Ask an admin to change your sign-in e-mail.</span></div>
             </div>
             <hr style="margin:4px 0">

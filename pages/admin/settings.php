@@ -10,11 +10,26 @@ $on = fn ($k) => (int) setting($k, 1) ? ' checked' : '';
 $mapsKey = GOOGLE_MAPS_API_KEY !== '';
 $payLive = paymongo_live();
 
+/** One row of the social links editor (also the template for new rows; scripts/pages/settings.js). */
+function social_row(array $l): string
+{
+    $p = $l['platform'] ?? 'facebook';
+    $opts = '';
+    foreach (SOCIAL_PLATFORMS as $k => $name) {
+        $opts .= '<option value="' . e($k) . '"' . ($k === $p ? ' selected' : '') . '>' . e($name) . '</option>';
+    }
+    return '<div class="social-row" data-social-row>'
+        . '<select class="select" data-s-platform aria-label="Platform">' . $opts . '</select>'
+        . '<input class="input" data-s-label maxlength="30" placeholder="Name, e.g. Pinterest" aria-label="Link name" value="' . e($p === 'other' ? ($l['label'] ?? '') : '') . '"' . ($p === 'other' ? '' : ' hidden') . '>'
+        . '<input class="input" data-s-url type="url" maxlength="255" placeholder="https://…" aria-label="Link" value="' . e($l['url'] ?? '') . '">'
+        . '<button type="button" class="icon-btn is-delete" data-s-x title="Delete this link" aria-label="Delete this link">' . icon('trash') . '</button></div>';
+}
+
 $active = 'admin.settings';
 $page_title = 'Settings';
 $page_subtitle = 'What customers see about the café, and how ordering works';
 $page_js = ['scripts/pages/settings.js'];
-$page_data = ['calendar' => ['weekdays' => $openDays, 'special' => cafe_special_days(), 'today' => today(), 'open' => $open, 'close' => $close]];
+$page_data = ['calendar' => ['weekdays' => $openDays, 'special' => cafe_special_days(), 'today' => today(), 'open' => $open, 'close' => $close, 'reasons' => SPECIAL_DAY_REASONS]];
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <form class="settings" id="settings-form" novalidate>
@@ -25,10 +40,16 @@ require ROOT_PATH . '/components/app-start.php';
             <div class="field"><label for="s-tag">Tagline</label><input class="input" id="s-tag" name="cafe_tagline" maxlength="200" value="<?= $v('cafe_tagline') ?>"></div>
             <div class="field"><label for="s-addr">Address</label><input class="input" id="s-addr" name="cafe_address" maxlength="255" value="<?= $v('cafe_address') ?>"></div>
             <div class="field"><label for="s-bld">Building</label><select class="select" id="s-bld" name="cafe_building"><?php foreach (lrn_map() as $b): ?><option value="<?= e($b['code']) ?>"<?= setting('cafe_building', 'LRN1') === $b['code'] ? ' selected' : '' ?>><?= e($b['name']) ?></option><?php endforeach; ?></select><span class="help">Highlighted on the Visit map</span></div>
-            <div class="field"><label for="s-phone">Phone</label><input class="input" id="s-phone" name="cafe_phone" maxlength="30" value="<?= $v('cafe_phone') ?>"></div>
-            <div class="field"><label for="s-mail">E-mail</label><input class="input" id="s-mail" name="cafe_email" type="email" maxlength="150" value="<?= $v('cafe_email') ?>"></div>
-            <div class="field"><label for="s-fb">Facebook page</label><input class="input" id="s-fb" name="social_facebook" maxlength="255" value="<?= $v('social_facebook') ?>" placeholder="https://www.facebook.com/…"></div>
-            <div class="field"><label for="s-ig">Instagram</label><input class="input" id="s-ig" name="social_instagram" maxlength="255" value="<?= $v('social_instagram') ?>" placeholder="https://www.instagram.com/…"></div>
+            <div class="field"><label for="s-phone">Phone</label><input class="input" id="s-phone" name="cafe_phone" maxlength="30" data-check="phone" inputmode="tel" placeholder="0917 555 0100 or (045) 123 4567" value="<?= $v('cafe_phone') ?>"></div>
+            <div class="field"><label for="s-mail">E-mail</label><input class="input" id="s-mail" name="cafe_email" type="email" maxlength="150" data-check="email" value="<?= $v('cafe_email') ?>"></div>
+            <div class="field span-2" style="grid-column:1/-1"><span class="label">Social media and other links <span class="faint">(optional)</span></span>
+                <div class="social-rows" data-social-rows>
+                    <?php foreach (social_links() as $l): ?><?= social_row($l) ?><?php endforeach; ?>
+                </div>
+                <template data-social-template><?= social_row([]) ?></template>
+                <button type="button" class="btn btn-sm btn-ghost" data-social-add style="margin-top:6px"><?= icon('plus') ?>Add a link</button>
+                <span class="help">Shown in the home page footer. Leave it empty if the café has none.</span>
+            </div>
         </div>
     </section>
 
@@ -53,7 +74,7 @@ require ROOT_PATH . '/components/app-start.php';
                 <div class="cal-head">
                     <div>
                         <h3>Calendar</h3>
-                        <p class="small muted">Click a date to close the café that day (a holiday or an event), or to open on a usual day off. Changes on the calendar save straight away.</p>
+                        <p class="small muted">Click a date to close the café all day, make it a half day (say, someone rented the place for a birthday), or open on a usual day off. Changes on the calendar save straight away.</p>
                     </div>
                     <div class="cal-nav">
                         <button type="button" class="icon-btn" data-cal-prev aria-label="Previous month"><?= icon('chevron-left') ?></button>
@@ -64,7 +85,7 @@ require ROOT_PATH . '/components/app-start.php';
                 <div class="cal-grid" data-cal-grid role="grid"></div>
                 <div class="cal-legend">
                     <span><i class="lg-open"></i>Open</span><span><i class="lg-off"></i>Usual day off</span>
-                    <span><i class="lg-closed"></i>Closed on this date</span><span><i class="lg-extra"></i>Open on a usual day off</span>
+                    <span><i class="lg-closed"></i>Closed all day</span><span><i class="lg-half"></i>Half day</span><span><i class="lg-extra"></i>Open on a usual day off</span>
                 </div>
             </div>
         </div>

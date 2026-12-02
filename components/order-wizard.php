@@ -46,9 +46,9 @@ $mapOn = (int) setting('delivery_outside_enabled', 1);
                     <div class="wiz-section">
                         <h3><span class="n"><?= $pos ? 2 : 1 ?></span><?= $pos ? 'Customer' : 'Who it\'s for' ?></h3>
                         <div class="form-grid">
-                            <div class="field"><label for="w-first">First name</label><input class="input" id="w-first" data-w="first_name" autocomplete="given-name" maxlength="50"></div>
-                            <div class="field"><label for="w-last">Last name</label><input class="input" id="w-last" data-w="last_name" autocomplete="family-name" maxlength="50"></div>
-                            <div class="field span-2"><label for="w-phone">Mobile number</label><input class="input" id="w-phone" type="tel" data-w="contact_number" autocomplete="tel" placeholder="0917 555 0100" maxlength="20"><span class="help"><?= $pos ? 'So the café can call when it\'s ready.' : 'The runner or counter calls this number if needed.' ?></span></div>
+                            <div class="field"><label for="w-first">First name</label><input class="input" id="w-first" data-w="first_name" data-check="name" data-label="first name" data-required autocomplete="given-name" maxlength="50"></div>
+                            <div class="field"><label for="w-last">Last name</label><input class="input" id="w-last" data-w="last_name" data-check="name" data-label="last name" data-required autocomplete="family-name" maxlength="50"></div>
+                            <div class="field span-2"><label for="w-phone">Mobile number</label><input class="input" id="w-phone" type="tel" data-w="contact_number" data-check="mobile" data-required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="0917 555 0100" maxlength="20"><span class="help"><?= $pos ? 'So the café can call when it\'s ready.' : 'The runner or counter calls this number if needed.' ?></span></div>
                         </div>
                     </div>
                     <div class="wiz-section">
@@ -72,14 +72,14 @@ $mapOn = (int) setting('delivery_outside_enabled', 1);
                                 <p class="map-status" data-map-status></p>
                             </div>
                             <div class="map-fallback" data-map-fallback hidden>
-                                <div class="notice"><?= icon('info') ?><span>The live Google map appears here once a Maps API key is added in <code>connection/config.php</code>. For now, choose the town and type the address.</span></div>
+                                <div class="notice"><?= icon('info') ?><span>The live Google map isn't on yet. Choose the town and type the address.</span></div>
                                 <div class="form-grid">
                                     <div class="field span-2"><label for="w-city">City or town in Pampanga</label>
                                         <select class="select" id="w-city" data-w-city><option value="">Choose…</option><?php foreach (array_keys(pampanga_places()) as $c): ?><option><?= e($c) ?></option><?php endforeach; ?></select></div>
                                 </div>
                             </div>
                             <div class="form-grid" style="margin-top:12px">
-                                <div class="field span-2"><label for="w-address">House number, street and barangay</label><input class="input" id="w-address" data-w-address maxlength="255" placeholder="123 Rizal St., Brgy. Dolores"></div>
+                                <div class="field span-2"><label for="w-address">House number, street and barangay</label><input class="input" id="w-address" data-w-address data-check="address" data-required maxlength="255" placeholder="123 Rizal St., Brgy. Dolores"></div>
                                 <div class="field span-2"><label for="w-landmark">Landmark or directions <span class="faint">(optional)</span></label><input class="input" id="w-landmark" data-w-landmark maxlength="255" placeholder="Beside the green gate"></div>
                             </div>
                         </div>

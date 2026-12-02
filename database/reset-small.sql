@@ -2,11 +2,15 @@
    La Rose Noire Passion — clear the database and load a small starting set
    Runs in LRNPH_OJT and only touches the lrnpassion_ tables.
    Clears every lrnpassion_ table, restarts their ids, and loads:
-     - 3 accounts (password passion123 for all):
-         admin@passion.test     Admin
-         staff@passion.test     Staff (a scholar)
-         customer@passion.test  Customer
-     - at most 3 rows in every other table; order_statuses and system_settings keep all their rows
+     - 5 accounts (password passion123 for all):
+         admin@passion.test                Admin
+         staff@passion.test                Staff (a scholar)
+         customer@passion.test             Customer
+         kristine.villanueva@passion.test  Staff (a scholar)
+         joshua.ramos@passion.test         Staff (a scholar)
+     - at least 3 rows in every table; order_statuses and system_settings keep all their rows
+     - lrn_buildings: LRN 1 and LRN 2, plus an archived placeholder (the map still shows two)
+   Needs the current table design: run upgrade-soft-delete.sql first if you haven't.
    ========================================================================== */
 USE LRNPH_OJT;
 GO
@@ -38,6 +42,7 @@ DELETE FROM dbo.lrnpassion_order_items;
 DELETE FROM dbo.lrnpassion_orders;
 DELETE FROM dbo.lrnpassion_order_statuses;
 DELETE FROM dbo.lrnpassion_inventory_batches;
+DELETE FROM dbo.lrnpassion_customer_favorites;
 DELETE FROM dbo.lrnpassion_product_addon_groups;
 DELETE FROM dbo.lrnpassion_addons;
 DELETE FROM dbo.lrnpassion_addon_groups;
@@ -57,17 +62,21 @@ DELETE FROM dbo.lrnpassion_roles;
 DELETE FROM dbo.lrnpassion_users;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_users')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_users', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_users', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_roles')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_roles', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_roles', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_user_roles')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_user_roles', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_user_roles', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_scholar_batches')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_scholar_batches', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_scholar_batches', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_scholars')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_scholars', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_scholars', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_stations')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_stations', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_stations', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_shifts')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_shifts', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_shifts', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_duty_assignments')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_duty_assignments', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_duty_assignments', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_duty_assignment_stations')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_duty_assignment_stations', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_duty_assignment_stations', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_duty_grades')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_duty_grades', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_duty_grades', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_categories')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_categories', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_categories', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_products')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_products', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_products', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_product_sizes')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_product_sizes', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_product_sizes', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_addon_groups')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_addon_groups', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_addon_groups', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_addons')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_addons', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_addons', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_product_addon_groups')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_product_addon_groups', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_product_addon_groups', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_customer_favorites')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_customer_favorites', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_customer_favorites', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_inventory_batches')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_inventory_batches', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_inventory_batches', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_order_statuses')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_order_statuses', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_order_statuses', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_orders')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_orders', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_orders', RESEED, 0) WITH NO_INFOMSGS;
@@ -88,14 +97,17 @@ IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_gallery_photos')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_gallery_photos', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_gallery_photos', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_notifications')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_notifications', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_notifications', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_audit_logs')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_audit_logs', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_audit_logs', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_cafe_special_days')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_cafe_special_days', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_cafe_special_days', RESEED, 0) WITH NO_INFOMSGS;
 COMMIT;
 GO
-/* lrnpassion_users: 3 rows */
+/* lrnpassion_users: 5 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_users ON;
 INSERT INTO dbo.lrnpassion_users (user_id, first_name, last_name, email, contact_number, password_hash, account_status, created_by, last_login_at, created_at, updated_at, archived_at) VALUES
-  (1, N'Carmela', N'Reyes', N'admin@passion.test', N'0917 555 0102', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', NULL, NULL, N'2026-11-01 09:00:00', NULL, NULL),
-  (2, N'Angelo', N'Bautista', N'staff@passion.test', N'0918 555 0201', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-01 09:00:00', NULL, NULL),
-  (3, N'Andrea', N'Cruz', N'customer@passion.test', N'0917 555 0301', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-01 09:00:00', NULL, NULL);
+  (1, N'Carmela', N'Reyes', N'admin@passion.test', N'0917 555 0102', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', NULL, NULL, N'2026-11-02 09:00:00', NULL, NULL),
+  (2, N'Angelo', N'Bautista', N'staff@passion.test', N'0918 555 0201', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-02 09:00:00', NULL, NULL),
+  (3, N'Andrea', N'Cruz', N'customer@passion.test', N'0917 555 0301', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-02 09:00:00', NULL, NULL),
+  (4, N'Kristine Mae', N'Villanueva', N'kristine.villanueva@passion.test', N'0918 555 0202', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-02 09:00:00', NULL, NULL),
+  (5, N'Joshua', N'Ramos', N'joshua.ramos@passion.test', N'0918 555 0203', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-02 09:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_users OFF;
 GO
 /* lrnpassion_roles: 3 rows */
@@ -106,11 +118,15 @@ INSERT INTO dbo.lrnpassion_roles (role_id, role_code, role_name, description, cr
   (3, N'ADMIN', N'Admin', N'Runs Passion: analytics, schedule and grades, home page, menu, users and settings.', N'2026-01-12 08:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_roles OFF;
 GO
-/* lrnpassion_user_roles: 3 rows */
-INSERT INTO dbo.lrnpassion_user_roles (user_id, role_id, assigned_by, assigned_at, archived_at) VALUES
-  (1, 3, NULL, N'2026-11-01 09:00:00', NULL),
-  (2, 2, 1, N'2026-11-01 09:00:00', NULL),
-  (3, 1, 1, N'2026-11-01 09:00:00', NULL);
+/* lrnpassion_user_roles: 5 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_user_roles ON;
+INSERT INTO dbo.lrnpassion_user_roles (user_role_id, user_id, role_id, assigned_by, assigned_at, archived_at) VALUES
+  (1, 1, 3, NULL, N'2026-11-02 09:00:00', NULL),
+  (2, 2, 2, 1, N'2026-11-02 09:00:00', NULL),
+  (3, 3, 1, 1, N'2026-11-02 09:00:00', NULL),
+  (4, 4, 2, 1, N'2026-11-02 09:00:00', NULL),
+  (5, 5, 2, 1, N'2026-11-02 09:00:00', NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_user_roles OFF;
 GO
 /* lrnpassion_scholar_batches: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_scholar_batches ON;
@@ -120,10 +136,12 @@ INSERT INTO dbo.lrnpassion_scholar_batches (batch_id, batch_code, batch_name, st
   (3, N'2027-A', N'Batch 2027-A', N'2027-02-01', N'2027-07-30', N'UPCOMING', N'2026-11-10 09:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_scholar_batches OFF;
 GO
-/* lrnpassion_scholars: 1 rows */
+/* lrnpassion_scholars: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_scholars ON;
 INSERT INTO dbo.lrnpassion_scholars (scholar_id, user_id, scholar_no, batch_id, training_start, training_end, training_status, remarks, created_at, updated_at, archived_at) VALUES
-  (1, 2, N'SCH-2026B-001', 2, N'2026-08-03', N'2027-01-29', N'IN_TRAINING', N'Strong at the bar. Working on speed during the lunch rush.', N'2026-08-03 08:00:00', NULL, NULL);
+  (1, 2, N'SCH-2026B-001', 2, N'2026-08-03', N'2027-01-29', N'IN_TRAINING', N'Strong at the bar. Working on speed during the lunch rush.', N'2026-08-03 08:00:00', NULL, NULL),
+  (2, 4, N'SCH-2026B-002', 2, N'2026-08-03', N'2027-01-29', N'IN_TRAINING', N'Neat lamination; ready to lead the pastry bench on Saturdays.', N'2026-08-03 08:00:00', NULL, NULL),
+  (3, 5, N'SCH-2026B-003', 2, N'2026-08-03', N'2027-01-29', N'IN_TRAINING', NULL, N'2026-08-03 08:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_scholars OFF;
 GO
 /* lrnpassion_stations: 3 rows */
@@ -142,26 +160,46 @@ INSERT INTO dbo.lrnpassion_shifts (shift_id, shift_name, start_time, end_time, a
   (3, N'Closing', N'12:00:00', N'20:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_shifts OFF;
 GO
-/* lrnpassion_duty_assignments: 3 rows */
+/* lrnpassion_duty_assignments: 7 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments ON;
 INSERT INTO dbo.lrnpassion_duty_assignments (assignment_id, staff_id, duty_date, duty_type, shift_id, notes, assigned_by, is_automatic, created_at, updated_at, archived_at) VALUES
-  (1, 2, N'2026-11-28', N'WORK', 1, NULL, 1, 0, N'2026-11-21 16:00:00', NULL, NULL),
-  (2, 2, N'2026-11-29', N'WORK', 2, NULL, 1, 0, N'2026-11-22 16:00:00', NULL, NULL),
-  (3, 2, N'2026-11-30', N'WORK', 1, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL);
+  (1, 2, N'2026-11-29', N'WORK', 1, NULL, 1, 0, N'2026-11-22 16:00:00', NULL, NULL),
+  (2, 2, N'2026-11-30', N'WORK', 2, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL),
+  (3, 2, N'2026-12-01', N'WORK', 1, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
+  (4, 4, N'2026-11-30', N'WORK', 1, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL),
+  (5, 4, N'2026-12-01', N'WORK', 2, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
+  (6, 5, N'2026-11-30', N'WORK', 2, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL),
+  (7, 5, N'2026-12-01', N'WORK', 1, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments OFF;
 GO
-/* lrnpassion_duty_assignment_stations: 3 rows */
-INSERT INTO dbo.lrnpassion_duty_assignment_stations (assignment_id, station_id, archived_at) VALUES
-  (1, 1, NULL),
-  (2, 2, NULL),
-  (3, 3, NULL);
+/* lrnpassion_duty_assignment_stations: 7 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_duty_assignment_stations ON;
+INSERT INTO dbo.lrnpassion_duty_assignment_stations (assignment_station_id, assignment_id, station_id, archived_at) VALUES
+  (1, 1, 1, NULL),
+  (2, 2, 2, NULL),
+  (3, 3, 3, NULL),
+  (4, 4, 3, NULL),
+  (5, 5, 1, NULL),
+  (6, 6, 1, NULL),
+  (7, 7, 2, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_duty_assignment_stations OFF;
 GO
-/* lrnpassion_duty_grades: 3 rows */
+/* lrnpassion_schedule_days: 3 rows */
+INSERT INTO dbo.lrnpassion_schedule_days (duty_date, is_automatic, updated_by, updated_at) VALUES
+  (N'2026-11-29', 0, 1, N'2026-11-27 15:00:00'),
+  (N'2026-11-30', 0, 1, N'2026-11-28 15:00:00'),
+  (N'2026-12-01', 0, 1, N'2026-11-29 15:00:00');
+GO
+/* lrnpassion_duty_grades: 7 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_duty_grades ON;
 INSERT INTO dbo.lrnpassion_duty_grades (grade_id, assignment_id, grade, remarks, graded_by, graded_at, updated_at) VALUES
-  (1, 1, 90, N'Quick and tidy at the bar.', 1, N'2026-11-28 17:30:00', NULL),
-  (2, 2, 86, N'Good with customers; watch the timing.', 1, N'2026-11-29 17:30:00', NULL),
-  (3, 3, 93, N'Great croissant bake.', 1, N'2026-11-30 17:30:00', NULL);
+  (1, 1, 90, N'Quick and tidy at the bar.', 1, N'2026-11-29 17:30:00', NULL),
+  (2, 2, 86, N'Good with customers; watch the timing.', 1, N'2026-11-30 17:30:00', NULL),
+  (3, 3, 93, N'Great croissant bake.', 1, N'2026-12-01 17:30:00', NULL),
+  (4, 4, 88, N'Kept the oven on time.', 1, N'2026-11-30 17:30:00', NULL),
+  (5, 5, 84, N'Busy bar; keep the cups stocked.', 1, N'2026-12-01 17:30:00', NULL),
+  (6, 6, 91, N'Fast and friendly at the bar.', 1, N'2026-11-30 17:30:00', NULL),
+  (7, 7, 79, N'Count the cash drawer twice.', 1, N'2026-12-01 17:30:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_duty_grades OFF;
 GO
 /* lrnpassion_categories: 3 rows */
@@ -175,9 +213,9 @@ GO
 /* lrnpassion_products: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_products ON;
 INSERT INTO dbo.lrnpassion_products (product_id, category_id, sku, product_name, description, base_price, image_path, stock_mode, frozen_shelf_days, ready_shelf_hours, bake_minutes, low_stock_level, is_available, display_order, created_at, updated_at, archived_at) VALUES
-  (1, 1, N'VIE-BCR', N'Butter croissant', N'All-butter croissant with a crisp, honeycomb crumb.', 55.00, N'assets/images/products/AOP-French-Butter-Croissant-Straight-60g.webp', N'BATCHES', 30, 24, 25, 8, 1, 1, N'2026-11-01 09:00:00', NULL, NULL),
-  (2, 2, N'COF-AMR', N'Americano', N'Double espresso over hot or cold water.', 70.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-01 09:00:00', NULL, NULL),
-  (3, 3, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked to order.', 120.00, N'assets/images/products/savory.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-01 09:00:00', NULL, NULL);
+  (1, 1, N'VIE-BCR', N'Butter croissant', N'All-butter croissant with a crisp, honeycomb crumb.', 55.00, N'assets/images/products/AOP-French-Butter-Croissant-Straight-60g.webp', N'BATCHES', 30, 24, 25, 8, 1, 1, N'2026-11-02 09:00:00', NULL, NULL),
+  (2, 2, N'COF-AMR', N'Americano', N'Double espresso over hot or cold water.', 70.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-02 09:00:00', NULL, NULL),
+  (3, 3, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked to order.', 120.00, N'assets/images/products/savory.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-02 09:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_products OFF;
 GO
 /* lrnpassion_product_sizes: 3 rows */
@@ -205,16 +243,27 @@ INSERT INTO dbo.lrnpassion_addons (addon_id, addon_group_id, addon_name, price, 
 SET IDENTITY_INSERT dbo.lrnpassion_addons OFF;
 GO
 /* lrnpassion_product_addon_groups: 3 rows */
-INSERT INTO dbo.lrnpassion_product_addon_groups (product_id, addon_group_id, archived_at) VALUES
-  (2, 1, NULL),
-  (2, 2, NULL),
-  (2, 3, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_product_addon_groups ON;
+INSERT INTO dbo.lrnpassion_product_addon_groups (product_addon_group_id, product_id, addon_group_id, archived_at) VALUES
+  (1, 2, 1, NULL),
+  (2, 2, 2, NULL),
+  (3, 2, 3, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_product_addon_groups OFF;
 GO
-/* lrnpassion_inventory_batches: 2 rows */
+/* lrnpassion_customer_favorites: 3 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_customer_favorites ON;
+INSERT INTO dbo.lrnpassion_customer_favorites (favorite_id, user_id, product_id, created_at, archived_at) VALUES
+  (1, 3, 1, N'2026-11-27 08:00:00', NULL),
+  (2, 3, 2, N'2026-11-28 08:00:00', NULL),
+  (3, 3, 3, N'2026-11-29 08:00:00', NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_customer_favorites OFF;
+GO
+/* lrnpassion_inventory_batches: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches ON;
 INSERT INTO dbo.lrnpassion_inventory_batches (batch_id, batch_code, product_id, batch_state, parent_batch_id, quantity_made, quantity_on_hand, made_at, expires_at, notes, created_by, created_at, archived_at) VALUES
-  (1, N'BCH-261201-VIE-BCR-1', 1, N'READY', NULL, 12, 10, N'2026-12-01 06:30:00', N'2026-12-02 06:30:00', NULL, 2, N'2026-12-01 06:30:00', NULL),
-  (2, N'BCH-261201-VIE-BCR-2', 1, N'FROZEN', NULL, 30, 30, N'2026-11-30 17:00:00', N'2026-12-30 17:00:00', NULL, 2, N'2026-11-30 17:00:00', NULL);
+  (1, N'BCH-261202-VIE-BCR-1', 1, N'READY', NULL, 12, 10, N'2026-12-02 06:30:00', N'2026-12-03 06:30:00', NULL, 2, N'2026-12-02 06:30:00', NULL),
+  (2, N'BCH-261202-VIE-BCR-2', 1, N'FROZEN', NULL, 30, 24, N'2026-12-01 17:00:00', N'2026-12-31 17:00:00', NULL, 2, N'2026-12-01 17:00:00', NULL),
+  (3, N'BCH-261202-VIE-BCR-3', 1, N'READY', 2, 6, 6, N'2026-12-02 07:00:00', N'2026-12-03 07:00:00', N'Baked from the freezer for the morning rush', 4, N'2026-12-02 07:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches OFF;
 GO
 /* lrnpassion_order_statuses: 7 rows */
@@ -229,28 +278,37 @@ INSERT INTO dbo.lrnpassion_order_statuses (status_id, status_code, status_name, 
   (7, N'CANCELLED', N'Cancelled', 9, 1, N'#AD2D47');
 SET IDENTITY_INSERT dbo.lrnpassion_order_statuses OFF;
 GO
-/* lrnpassion_orders: 3 rows */
+/* lrnpassion_orders: 6 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_orders ON;
 INSERT INTO dbo.lrnpassion_orders (order_id, order_number, customer_id, order_channel, order_type, status_id, customer_first_name, customer_last_name, contact_number, payment_status, subtotal, delivery_fee, total_amount, customer_notes, taken_by, placed_at, completed_at, cancelled_at, cancelled_by, cancel_reason, created_at, updated_at) VALUES
-  (1, N'PSN-261201-0001', 3, N'ONLINE', N'PICKUP', 2, N'Andrea', N'Cruz', N'0917 555 0301', N'UNPAID', 110.00, 0.00, 110.00, NULL, NULL, N'2026-12-01 08:40:00', NULL, NULL, NULL, NULL, N'2026-12-01 08:40:00', NULL),
-  (2, N'PSN-261201-0002', 3, N'ONLINE', N'DELIVERY', 2, N'Andrea', N'Cruz', N'0917 555 0301', N'PAID', 110.00, 0.00, 110.00, N'Please call when you''re at the lobby', NULL, N'2026-12-01 08:55:00', NULL, NULL, NULL, NULL, N'2026-12-01 08:55:00', NULL),
-  (3, N'PSN-261201-0003', NULL, N'WALK_IN', N'DINE_IN', 2, N'Paul', N'Garcia', N'0917 555 0401', N'PAID', 120.00, 0.00, 120.00, NULL, 2, N'2026-12-01 09:05:00', NULL, NULL, NULL, NULL, N'2026-12-01 09:05:00', NULL);
+  (1, N'PSN-261202-0001', 3, N'ONLINE', N'PICKUP', 2, N'Andrea', N'Cruz', N'0917 555 0301', N'UNPAID', 110.00, 0.00, 110.00, NULL, NULL, N'2026-12-02 08:40:00', NULL, NULL, NULL, NULL, N'2026-12-02 08:40:00', NULL),
+  (2, N'PSN-261202-0002', 3, N'ONLINE', N'DELIVERY', 2, N'Andrea', N'Cruz', N'0917 555 0301', N'PAID', 110.00, 0.00, 110.00, N'Please call when you''re at the lobby', NULL, N'2026-12-02 08:55:00', NULL, NULL, NULL, NULL, N'2026-12-02 08:55:00', NULL),
+  (3, N'PSN-261202-0003', NULL, N'WALK_IN', N'DINE_IN', 2, N'Paul', N'Garcia', N'0917 555 0401', N'PAID', 120.00, 0.00, 120.00, NULL, 2, N'2026-12-02 09:05:00', NULL, NULL, NULL, NULL, N'2026-12-02 09:05:00', NULL),
+  (4, N'PSN-261125-0004', 3, N'ONLINE', N'DELIVERY', 6, N'Andrea', N'Cruz', N'0917 555 0301', N'PAID', 170.00, 0.00, 170.00, NULL, NULL, N'2026-11-25 11:31:00', N'2026-11-25 12:10:00', NULL, NULL, NULL, N'2026-11-25 11:30:00', N'2026-11-25 14:30:00'),
+  (5, N'PSN-261127-0005', 3, N'ONLINE', N'DELIVERY', 6, N'Andrea', N'Cruz', N'0917 555 0301', N'PAID', 310.00, 49.00, 359.00, NULL, NULL, N'2026-11-27 11:30:00', N'2026-11-27 12:10:00', NULL, NULL, NULL, N'2026-11-27 11:30:00', N'2026-11-27 14:30:00'),
+  (6, N'PSN-261129-0006', 3, N'ONLINE', N'PICKUP', 6, N'Andrea', N'Cruz', N'0917 555 0301', N'PAID', 120.00, 0.00, 120.00, NULL, NULL, N'2026-11-29 11:30:00', N'2026-11-29 12:10:00', NULL, NULL, NULL, N'2026-11-29 11:30:00', N'2026-11-29 14:30:00');
 SET IDENTITY_INSERT dbo.lrnpassion_orders OFF;
 GO
-/* lrnpassion_order_items: 3 rows */
+/* lrnpassion_order_items: 7 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_order_items ON;
 INSERT INTO dbo.lrnpassion_order_items (order_item_id, order_id, product_id, size_id, product_name, size_name, unit_price, quantity, line_total, from_frozen_qty, special_instructions) VALUES
   (1, 1, 1, NULL, N'Butter croissant', NULL, 55.00, 2, 110.00, 0, NULL),
   (2, 2, 2, 2, N'Americano', N'16 oz', 110.00, 1, 110.00, 0, NULL),
-  (3, 3, 3, NULL, N'Beef tapa rice bowl', NULL, 120.00, 1, 120.00, 0, NULL);
+  (3, 3, 3, NULL, N'Beef tapa rice bowl', NULL, 120.00, 1, 120.00, 0, NULL),
+  (4, 4, 2, 2, N'Americano', N'16 oz', 85.00, 2, 170.00, 0, NULL),
+  (5, 5, 3, NULL, N'Beef tapa rice bowl', NULL, 120.00, 2, 240.00, 0, NULL),
+  (6, 5, 2, 1, N'Americano', N'12 oz', 70.00, 1, 70.00, 0, NULL),
+  (7, 6, 3, NULL, N'Beef tapa rice bowl', NULL, 120.00, 1, 120.00, 0, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_order_items OFF;
 GO
-/* lrnpassion_inventory_movements: 3 rows */
+/* lrnpassion_inventory_movements: 5 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_movements ON;
 INSERT INTO dbo.lrnpassion_inventory_movements (movement_id, batch_id, movement_type, quantity_change, order_item_id, performed_by, remarks, moved_at) VALUES
-  (1, 1, N'PRODUCED', 12, NULL, 2, NULL, N'2026-12-01 06:30:00'),
-  (2, 2, N'PRODUCED', 30, NULL, 2, NULL, N'2026-11-30 17:00:00'),
-  (3, 1, N'SOLD', -2, 1, 3, NULL, N'2026-12-01 08:40:00');
+  (1, 1, N'PRODUCED', 12, NULL, 2, NULL, N'2026-12-02 06:30:00'),
+  (2, 2, N'PRODUCED', 30, NULL, 2, NULL, N'2026-12-01 17:00:00'),
+  (3, 1, N'SOLD', -2, 1, 3, NULL, N'2026-12-02 08:40:00'),
+  (4, 2, N'BAKED_OUT', -6, NULL, 4, N'Baked for the morning rush', N'2026-12-02 07:00:00'),
+  (5, 3, N'BAKED_IN', 6, NULL, 4, NULL, N'2026-12-02 07:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_movements OFF;
 GO
 /* lrnpassion_order_item_addons: 3 rows */
@@ -261,46 +319,77 @@ INSERT INTO dbo.lrnpassion_order_item_addons (order_item_addon_id, order_item_id
   (3, 2, 3, N'Extra espresso shot', 25.00);
 SET IDENTITY_INSERT dbo.lrnpassion_order_item_addons OFF;
 GO
-/* lrnpassion_order_status_history: 3 rows */
+/* lrnpassion_order_status_history: 19 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_order_status_history ON;
 INSERT INTO dbo.lrnpassion_order_status_history (history_id, order_id, status_id, changed_by, remarks, changed_at) VALUES
-  (1, 1, 2, 3, NULL, N'2026-12-01 08:40:00'),
-  (2, 2, 2, 3, NULL, N'2026-12-01 08:55:00'),
-  (3, 3, 2, 2, NULL, N'2026-12-01 09:05:00');
+  (1, 1, 2, 3, NULL, N'2026-12-02 08:40:00'),
+  (2, 2, 2, 3, NULL, N'2026-12-02 08:55:00'),
+  (3, 3, 2, 2, NULL, N'2026-12-02 09:05:00'),
+  (4, 4, 1, 3, NULL, N'2026-11-25 11:30:00'),
+  (5, 4, 2, NULL, NULL, N'2026-11-25 11:31:00'),
+  (6, 4, 3, 2, NULL, N'2026-11-25 11:36:00'),
+  (7, 4, 4, 2, N'Out for delivery', N'2026-11-25 11:55:00'),
+  (8, 4, 5, 2, N'Delivered', N'2026-11-25 12:10:00'),
+  (9, 4, 6, 3, N'5 stars', N'2026-11-25 14:30:00'),
+  (10, 5, 2, 3, NULL, N'2026-11-27 11:30:00'),
+  (11, 5, 3, 2, NULL, N'2026-11-27 11:36:00'),
+  (12, 5, 4, 2, N'Out for delivery', N'2026-11-27 11:55:00'),
+  (13, 5, 5, 2, N'Delivered', N'2026-11-27 12:10:00'),
+  (14, 5, 6, 3, N'4 stars', N'2026-11-27 14:30:00'),
+  (15, 6, 2, 3, NULL, N'2026-11-29 11:30:00'),
+  (16, 6, 3, 2, NULL, N'2026-11-29 11:36:00'),
+  (17, 6, 4, 2, NULL, N'2026-11-29 11:55:00'),
+  (18, 6, 5, 2, N'Picked up', N'2026-11-29 12:10:00'),
+  (19, 6, 6, 3, N'5 stars', N'2026-11-29 14:30:00');
 SET IDENTITY_INSERT dbo.lrnpassion_order_status_history OFF;
 GO
-/* lrnpassion_payments: 3 rows */
+/* lrnpassion_payments: 6 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_payments ON;
 INSERT INTO dbo.lrnpassion_payments (payment_id, order_id, payment_method, payment_channel, amount, amount_tendered, change_given, payment_status, paymongo_checkout_session_id, paymongo_payment_id, checkout_url, received_by, paid_at, failure_reason, created_at, updated_at) VALUES
-  (1, 1, N'CASH', NULL, 110.00, NULL, NULL, N'PENDING', NULL, NULL, NULL, NULL, NULL, NULL, N'2026-12-01 08:40:00', NULL),
-  (2, 2, N'PAYMONGO', N'gcash', 110.00, NULL, NULL, N'PAID', N'cs_SmallDemo00000000000002', N'pay_SmallDemo0000000000002', NULL, NULL, N'2026-12-01 08:55:00', NULL, N'2026-12-01 08:55:00', NULL),
-  (3, 3, N'CASH', NULL, 120.00, 200.00, 80.00, N'PAID', NULL, NULL, NULL, 2, N'2026-12-01 09:05:00', NULL, N'2026-12-01 09:05:00', NULL);
+  (1, 1, N'CASH', NULL, 110.00, NULL, NULL, N'PENDING', NULL, NULL, NULL, NULL, NULL, NULL, N'2026-12-02 08:40:00', NULL),
+  (2, 2, N'PAYMONGO', N'gcash', 110.00, NULL, NULL, N'PAID', N'cs_SmallDemo00000000000002', N'pay_SmallDemo0000000000002', NULL, NULL, N'2026-12-02 08:55:00', NULL, N'2026-12-02 08:55:00', NULL),
+  (3, 3, N'CASH', NULL, 120.00, 200.00, 80.00, N'PAID', NULL, NULL, NULL, 2, N'2026-12-02 09:05:00', NULL, N'2026-12-02 09:05:00', NULL),
+  (4, 4, N'PAYMONGO', N'gcash', 170.00, NULL, NULL, N'PAID', N'cs_SmallDemo000000000000004', N'pay_SmallDemo00000000000004', NULL, NULL, N'2026-11-25 11:31:00', NULL, N'2026-11-25 11:30:00', N'2026-11-25 11:31:00'),
+  (5, 5, N'CASH', NULL, 359.00, NULL, NULL, N'PAID', NULL, NULL, NULL, 2, N'2026-11-27 12:10:00', NULL, N'2026-11-27 11:30:00', N'2026-11-27 12:10:00'),
+  (6, 6, N'CASH', NULL, 120.00, NULL, NULL, N'PAID', NULL, NULL, NULL, 2, N'2026-11-29 12:10:00', NULL, N'2026-11-29 11:30:00', N'2026-11-29 12:10:00');
 SET IDENTITY_INSERT dbo.lrnpassion_payments OFF;
 GO
-/* lrnpassion_paymongo_webhook_events: 1 rows */
+/* lrnpassion_paymongo_webhook_events: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_paymongo_webhook_events ON;
 INSERT INTO dbo.lrnpassion_paymongo_webhook_events (webhook_event_id, paymongo_event_id, event_type, payment_id, payload, signature_valid, processing_status, received_at, processed_at) VALUES
-  (1, N'evt_SmallDemo0000000000002', N'checkout_session.payment.paid', 2, N'{}', 1, N'PROCESSED', N'2026-12-01 08:55:00', N'2026-12-01 08:55:00');
+  (1, N'evt_SmallDemo0000000000002', N'checkout_session.payment.paid', 2, N'{}', 1, N'PROCESSED', N'2026-12-02 08:55:00', N'2026-12-02 08:55:00'),
+  (2, N'evt_SmallDemo0000000000002b', N'checkout_session.payment.paid', 2, N'{}', 1, N'IGNORED', N'2026-12-02 08:57:00', N'2026-12-02 08:57:00'),
+  (3, N'evt_SmallDemo000000000000004', N'checkout_session.payment.paid', 4, N'{}', 1, N'PROCESSED', N'2026-11-25 11:31:00', N'2026-11-25 11:31:00');
 SET IDENTITY_INSERT dbo.lrnpassion_paymongo_webhook_events OFF;
 GO
-/* lrnpassion_order_messages: 3 rows */
+/* lrnpassion_order_ratings: 3 rows */
+INSERT INTO dbo.lrnpassion_order_ratings (order_id, rating, comment, show_on_home, rated_at) VALUES
+  (4, 5, N'Still hot when it reached the lobby. Thank you!', 1, N'2026-11-25 14:30:00'),
+  (5, 4, N'Tasty tapa. The runner called before arriving.', 1, N'2026-11-27 14:30:00'),
+  (6, 5, NULL, 0, N'2026-11-29 14:30:00');
+GO
+/* lrnpassion_order_messages: 4 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_order_messages ON;
 INSERT INTO dbo.lrnpassion_order_messages (message_id, order_id, sender_id, sender_side, body, sent_at) VALUES
-  (1, 2, 3, N'CUSTOMER', N'Hi! Can you bring it to the Finance pantry?', N'2026-12-01 08:56:00'),
-  (2, 2, 2, N'STAFF', N'Sure, we''ll bring it there.', N'2026-12-01 08:58:00'),
-  (3, 2, 3, N'CUSTOMER', N'Thank you!', N'2026-12-01 08:59:00');
+  (1, 2, 3, N'CUSTOMER', N'Hi! Can you bring it to the Finance pantry?', N'2026-12-02 08:56:00'),
+  (2, 2, 2, N'STAFF', N'Sure, we''ll bring it there.', N'2026-12-02 08:58:00'),
+  (3, 2, 3, N'CUSTOMER', N'Thank you!', N'2026-12-02 08:59:00'),
+  (4, 5, 4, N'STAFF', N'Hi! I''m on the way, about 10 minutes.', N'2026-11-27 11:58:00');
 SET IDENTITY_INSERT dbo.lrnpassion_order_messages OFF;
 GO
-/* lrnpassion_order_message_reads: 2 rows */
+/* lrnpassion_order_message_reads: 4 rows */
 INSERT INTO dbo.lrnpassion_order_message_reads (order_id, user_id, last_read_message_id, read_at) VALUES
-  (2, 3, 3, N'2026-12-01 09:00:00'),
-  (2, 2, 2, N'2026-12-01 08:58:00');
+  (2, 3, 3, N'2026-12-02 09:00:00'),
+  (2, 2, 2, N'2026-12-02 08:58:00'),
+  (5, 3, 4, N'2026-11-27 11:59:00'),
+  (5, 4, 4, N'2026-11-27 11:58:00');
 GO
-/* lrnpassion_lrn_buildings: 2 rows */
+/* lrnpassion_lrn_buildings: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_lrn_buildings ON;
 INSERT INTO dbo.lrnpassion_lrn_buildings (building_id, building_code, building_name, description, map_x, map_y, map_w, map_h, map_points, sort_order, archived_at) VALUES
   (1, N'LRN1', N'LRN 1', N'Production, pastry, QA, the Passion café and the foundation rooms', 33.80, 62.40, 38.27, 21.60, N'33.8,62.4 72.07,62.4 72.07,84 45.47,84 45.47,76.3 33.8,76.3', 1, NULL),
-  (2, N'LRN2', N'LRN 2', N'Offices: HR, finance, IT, sales, the clinic and the executive floor', 43.60, 5.50, 20.27, 50.00, N'43.6,5.5 63.87,5.5 63.87,55.5 43.6,55.5', 2, NULL);
+  (2, N'LRN2', N'LRN 2', N'Offices: HR, finance, IT, sales, the clinic and the executive floor', 43.60, 5.50, 20.27, 50.00, N'43.6,5.5 63.87,5.5 63.87,55.5 43.6,55.5', 2, NULL),
+  (3, N'OLD', N'Old annex (archived placeholder)', N'Not a real building. Archived, so it never shows on the map.', 43.60, 5.50, 20.27, 50.00, N'43.6,5.5 63.87,5.5 63.87,55.5 43.6,55.5', 3, N'2026-11-02 09:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_lrn_buildings OFF;
 GO
 /* lrnpassion_lrn_rooms: 3 rows */
@@ -311,9 +400,11 @@ INSERT INTO dbo.lrnpassion_lrn_rooms (room_id, building_id, room_code, room_name
   (3, 2, N'2F-01', N'Finance', N'2nd floor', 44.90, 64.00, 3, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_lrn_rooms OFF;
 GO
-/* lrnpassion_order_deliveries: 1 rows */
+/* lrnpassion_order_deliveries: 3 rows */
 INSERT INTO dbo.lrnpassion_order_deliveries (order_id, delivery_area, address_text, city, latitude, longitude, room_id, department, landmark, runner_id, dispatched_at, delivered_at) VALUES
-  (2, N'LRN', N'LRN 2, Finance (2nd floor)', NULL, NULL, NULL, 3, N'Finance', NULL, NULL, NULL, NULL);
+  (2, N'LRN', N'LRN 2, Finance (2nd floor)', NULL, NULL, NULL, 3, N'Finance', NULL, NULL, NULL, NULL),
+  (4, N'LRN', N'LRN 1, Lobby & guard desk (Ground)', NULL, NULL, NULL, 2, N'Reception', N'Leave it with the guard', 2, N'2026-11-25 11:55:00', N'2026-11-25 12:10:00'),
+  (5, N'MAP', N'151 Rizal St., Brgy. Saguin, Santa Ana, Pampanga', N'Santa Ana', 15.09, 120.77, NULL, NULL, N'Infront of the green gate', 4, N'2026-11-27 11:55:00', N'2026-11-27 12:10:00');
 GO
 /* lrnpassion_site_sections: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_site_sections ON;
@@ -342,9 +433,9 @@ GO
 /* lrnpassion_featured_items: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_featured_items ON;
 INSERT INTO dbo.lrnpassion_featured_items (featured_id, product_id, custom_image_path, tagline, display_order, created_at, archived_at) VALUES
-  (1, 1, N'uploads/feature-butter-croissant.webp', N'Baked every morning', 1, N'2026-11-24 08:30:00', NULL),
-  (2, 2, NULL, N'Made to order', 2, N'2026-11-24 08:30:00', NULL),
-  (3, 3, NULL, N'Made to order', 3, N'2026-11-24 08:30:00', NULL);
+  (1, 1, N'uploads/feature-butter-croissant.webp', N'Baked every morning', 1, N'2026-11-25 08:30:00', NULL),
+  (2, 2, NULL, N'Made to order', 2, N'2026-11-25 08:30:00', NULL),
+  (3, 3, NULL, N'Made to order', 3, N'2026-11-25 08:30:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_featured_items OFF;
 GO
 /* lrnpassion_site_events: 3 rows */
@@ -363,20 +454,23 @@ INSERT INTO dbo.lrnpassion_gallery_photos (photo_id, image_path, caption, displa
   (3, N'assets/images/products/Le-Dome-Mango-and-Passion-Fruit.webp', N'Le Dôme', 3, N'2026-10-01 09:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_gallery_photos OFF;
 GO
-/* lrnpassion_notifications: 3 rows */
+/* lrnpassion_notifications: 6 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_notifications ON;
 INSERT INTO dbo.lrnpassion_notifications (notification_id, user_id, order_id, title, message, is_read, created_at) VALUES
-  (1, 3, 1, N'Order placed', N'We got PSN-261201-0001. The scholars will start on it soon.', 0, N'2026-12-01 08:40:00'),
-  (2, 3, 2, N'Order placed', N'We got PSN-261201-0002. The scholars will start on it soon.', 0, N'2026-12-01 08:55:00'),
-  (3, 2, 3, N'New walk-in order', N'We got PSN-261201-0003. The scholars will start on it soon.', 0, N'2026-12-01 09:05:00');
+  (1, 3, 1, N'Order placed', N'We got PSN-261202-0001. The scholars will start on it soon.', 0, N'2026-12-02 08:40:00'),
+  (2, 3, 2, N'Order placed', N'We got PSN-261202-0002. The scholars will start on it soon.', 0, N'2026-12-02 08:55:00'),
+  (3, 2, 3, N'New walk-in order', N'We got PSN-261202-0003. The scholars will start on it soon.', 0, N'2026-12-02 09:05:00'),
+  (4, 3, 4, N'Delivered', N'Your order was handed over. Enjoy!', 1, N'2026-11-25 12:10:00'),
+  (5, 3, 5, N'Delivered', N'Your order was handed over. Enjoy!', 1, N'2026-11-27 12:10:00'),
+  (6, 3, 6, N'Ready for pick-up', N'Show your order ID at the counter.', 1, N'2026-11-29 11:55:00');
 SET IDENTITY_INSERT dbo.lrnpassion_notifications OFF;
 GO
 /* lrnpassion_audit_logs: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_audit_logs ON;
 INSERT INTO dbo.lrnpassion_audit_logs (audit_id, user_id, action, module, table_name, record_id, description, old_values, new_values, ip_address, user_agent, created_at) VALUES
-  (1, 1, N'CREATE', N'Users', N'users', N'2', N'Created the Staff account of Angelo Bautista', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-02 09:00:00'),
-  (2, 1, N'UPDATE', N'Settings', N'system_settings', N'cafe_hours', N'Changed the opening hours', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-03 09:00:00'),
-  (3, 2, N'CREATE', N'Inventory', N'inventory_batches', N'1', N'Logged 12 ready Butter croissant', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-04 09:00:00');
+  (1, 1, N'CREATE', N'Users', N'users', N'2', N'Created the Staff account of Angelo Bautista', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-03 09:00:00'),
+  (2, 1, N'UPDATE', N'Settings', N'system_settings', N'cafe_hours', N'Changed the opening hours', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-04 09:00:00'),
+  (3, 2, N'CREATE', N'Inventory', N'inventory_batches', N'1', N'Logged 12 ready Butter croissant', NULL, NULL, N'10.2.0.50', N'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131', N'2026-11-05 09:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_audit_logs OFF;
 GO
 /* lrnpassion_system_settings: 18 rows */
@@ -399,4 +493,12 @@ INSERT INTO dbo.lrnpassion_system_settings (setting_key, setting_value, descript
   (N'delivery_lrn_enabled', N'1', N'1 = customers can choose a room inside La Rose Noire', 1, N'2026-11-20 15:00:00'),
   (N'online_payment_enabled', N'1', N'1 = PayMongo online payment is offered', 1, N'2026-10-01 09:00:00'),
   (N'order_prefix', N'PSN', N'Prefix of order numbers', 1, N'2026-10-01 09:00:00');
+GO
+/* lrnpassion_cafe_special_days: 3 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_cafe_special_days ON;
+INSERT INTO dbo.lrnpassion_cafe_special_days (special_day_id, special_date, day_type, open_time, close_time, reason, note, created_by, created_at, archived_at) VALUES
+  (1, N'2026-12-12', N'HALF_DAY', N'07:00:00', N'12:00:00', N'PRIVATE_EVENT', N'Birthday booking in the afternoon', 1, N'2026-11-20 09:00:00', NULL),
+  (2, N'2026-12-25', N'CLOSED', NULL, NULL, N'HOLIDAY', N'Christmas Day', 1, N'2026-11-20 09:05:00', NULL),
+  (3, N'2027-01-01', N'CLOSED', NULL, NULL, N'HOLIDAY', N'New Year''s Day', 1, N'2026-11-22 09:10:00', NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_cafe_special_days OFF;
 GO

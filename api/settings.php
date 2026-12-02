@@ -9,10 +9,11 @@ api_run(function (array $in) {
             fail('Demo data can only be reset while the app runs on the demo data.');
         }
         Store::reset();
+        Store::transaction(fn (StoreTx $tx) => audit_tx($tx, 'UPDATE', 'Settings', null, null, 'Reset the demo data'));
         return [];
     }
     if (($in['action'] ?? '') === 'special_day') {
-        return ['special' => save_special_day($me, (string) ($in['date'] ?? ''), (string) ($in['state'] ?? ''), (string) ($in['note'] ?? ''))];
+        return ['special' => save_special_day($me, $in)];
     }
     if (($in['action'] ?? '') !== 'save') {
         fail('Unknown action.');

@@ -114,12 +114,14 @@ add(Table("roles", "access",
 add(Table("user_roles", "access",
     "Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Admin.",
     [
-        Col("user_id", "INT", pk=True, fk=("users", "user_id"), desc="The user"),
-        Col("role_id", "INT", pk=True, fk=("roles", "role_id"), desc="The role given to the user"),
+        ID("user_role_id"),
+        Col("user_id", "INT", fk=("users", "user_id"), desc="The user"),
+        Col("role_id", "INT", fk=("roles", "role_id"), desc="The role given to the user"),
         Col("assigned_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who gave the role (NULL = sign-up)"),
         Col("assigned_at", "DATETIME2(0)", default="SYSDATETIME()", desc="When the role was given"),
-        ARCHIVED("When the role was taken away (NULL = still held); giving it back clears this"),
-    ]))
+        ARCHIVED("When the role was taken away (NULL = still held); giving it back adds a new row"),
+    ],
+    uniques=[("user_id", "role_id")]))
 
 # ───────────────────────────── Scholars & schedule ─────────────────────────────
 add(Table("scholar_batches", "foundation",
@@ -199,10 +201,12 @@ add(Table("duty_assignments", "foundation",
 add(Table("duty_assignment_stations", "foundation",
     "The stations a staff member covers on one day, e.g. Barista bar and Dine-in service (many-to-many).",
     [
-        Col("assignment_id", "INT", pk=True, fk=("duty_assignments", "assignment_id"), desc="The duty"),
-        Col("station_id", "INT", pk=True, fk=("stations", "station_id"), desc="A station covered that day"),
-        ARCHIVED("When the station was taken off this duty (NULL = still covered)"),
-    ]))
+        ID("assignment_station_id"),
+        Col("assignment_id", "INT", fk=("duty_assignments", "assignment_id"), desc="The duty"),
+        Col("station_id", "INT", fk=("stations", "station_id"), desc="A station covered that day"),
+        ARCHIVED("When the station was taken off this duty (NULL = still covered); adding it back adds a new row"),
+    ],
+    uniques=[("assignment_id", "station_id")]))
 
 add(Table("schedule_days", "foundation",
     "Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous "
@@ -305,10 +309,24 @@ add(Table("addons", "catalog",
 add(Table("product_addon_groups", "catalog",
     "Which add-on groups apply to which products (many-to-many).",
     [
-        Col("product_id", "INT", pk=True, fk=("products", "product_id"), desc="Product"),
-        Col("addon_group_id", "INT", pk=True, fk=("addon_groups", "addon_group_id"), desc="Add-on group"),
-        ARCHIVED("When the group was taken off the product (NULL = applies)"),
-    ]))
+        ID("product_addon_group_id"),
+        Col("product_id", "INT", fk=("products", "product_id"), desc="Product"),
+        Col("addon_group_id", "INT", fk=("addon_groups", "addon_group_id"), desc="Add-on group"),
+        ARCHIVED("When the group was taken off the product (NULL = applies); adding it back adds a new row"),
+    ],
+    uniques=[("product_id", "addon_group_id")]))
+
+add(Table("customer_favorites", "catalog",
+    "Products a customer starred. They show first, in a Favorites group at the top of the menu. "
+    "Un-starring archives the row; starring again adds a new row.",
+    [
+        ID("favorite_id"),
+        Col("user_id", "INT", fk=("users", "user_id"), desc="The customer"),
+        Col("product_id", "INT", fk=("products", "product_id"), desc="The starred product"),
+        CREATED("When it was starred"),
+        ARCHIVED("When it was un-starred (NULL = still a favorite)"),
+    ],
+    uniques=[("user_id", "product_id")]))
 
 # ───────────────────────────── Inventory batches ─────────────────────────────
 add(Table("inventory_batches", "inventory",
@@ -563,7 +581,7 @@ add(Table("site_sections", "website",
     [
         ID("section_id"),
         Col("section_type", "NVARCHAR(15)", unique=True,
-            check=enum("CAROUSEL", "FEATURED", "MENU", "ABOUT", "EVENTS", "VISIT", "REVIEWS", "GALLERY"),
+            check=enum("CAROUSEL", "FEATURED", "MENU", "ABOUT", "EVENTS", "VISIT", "REVIEWS", "GALLERY", "STEPS"),
             desc="Kind of section (one of each)"),
         Col("template_code", "NVARCHAR(30)", desc="Chosen design, e.g. grid-4, split-left"),
         Col("heading", "NVARCHAR(120)", null=True, desc="Section heading"),
@@ -688,7 +706,7 @@ add(Table("system_settings", "system",
     "Secrets such as API keys stay in config files, not here.",
     [
         Col("setting_key", "NVARCHAR(60)", pk=True, desc="Setting name"),
-        Col("setting_value", "NVARCHAR(1000)", desc="Value"),
+        Col("setting_value", "NVARCHAR(1000)", null=True, desc="Value (NULL = left empty, e.g. an optional field)"),
         Col("description", "NVARCHAR(255)", null=True, desc="What the setting controls"),
         Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who last changed it"),
         Col("updated_at", "DATETIME2(0)", default="SYSDATETIME()", desc="Last change"),
@@ -696,16 +714,26 @@ add(Table("system_settings", "system",
 
 
 add(Table("cafe_special_days", "system",
-    "Dates that differ from the usual opening days in Settings: closed on a usual open day (a holiday, an event) "
-    "or open on a usual day off. Archiving a row puts the date back to the usual.",
+    "Dates that differ from the usual opening days in Settings: closed all day, a half day with its own hours, "
+    "or open on a usual day off. Changing a date archives its row and adds a new one; "
+    "archiving puts the date back to the usual.",
     [
-        Col("special_date", "DATE", pk=True, desc="The date"),
-        Col("is_open", "BIT", default="0", desc="0 = closed that day, 1 = open on a usual day off (normal hours)"),
-        Col("note", "NVARCHAR(100)", null=True, desc="Shown to customers, e.g. Christmas Day, Company outing"),
-        Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who set it"),
-        Col("updated_at", "DATETIME2(0)", default="SYSDATETIME()", desc="Last change"),
-        ARCHIVED("When the date went back to the usual opening days (NULL = in effect)"),
-    ]))
+        ID("special_day_id"),
+        Col("special_date", "DATE", desc="The date (one row in effect per date)"),
+        Col("day_type", "NVARCHAR(10)", check=enum("CLOSED", "HALF_DAY", "OPEN"),
+            desc="CLOSED = closed all day, HALF_DAY = open only from open_time to close_time, OPEN = open on a usual day off"),
+        Col("open_time", "TIME(0)", null=True, desc="Opening time for HALF_DAY or OPEN (NULL = usual opening time)"),
+        Col("close_time", "TIME(0)", null=True, desc="Closing time for HALF_DAY or OPEN (NULL = usual closing time)"),
+        Col("reason", "NVARCHAR(20)", null=True,
+            check=enum("PRIVATE_EVENT", "HOLIDAY", "STAFF_TRAINING", "MAINTENANCE", "OTHER"),
+            desc="Why the day is different, e.g. PRIVATE_EVENT for a rented birthday party"),
+        Col("note", "NVARCHAR(100)", null=True, desc="Shown to customers, e.g. Christmas Day, Birthday booking"),
+        Col("created_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who set it"),
+        CREATED("When it was set"),
+        ARCHIVED("When it was changed or the date went back to the usual (NULL = in effect)"),
+    ],
+    checks=[("times", "open_time IS NULL OR close_time IS NULL OR open_time < close_time")],
+    uniques=[("special_date",)]))
 
 # ───────────────────────────── derived helpers ─────────────────────────────
 def relationships():

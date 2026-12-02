@@ -1,5 +1,5 @@
 <?php
-/** Admin menu: categories (add, rename, reorder, archive), products (add, edit, archive), availability and featuring. */
+/** Admin menu: categories (add, rename, reorder, archive), products (add, edit, archive), add-on groups and their choices, availability and featuring. */
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
@@ -28,6 +28,12 @@ api_run(function (array $in) {
             return save_product($in);
         case 'available':
             return ['name' => set_product_available((int) ($in['product_id'] ?? 0), !empty($in['on']))];
+        case 'save_addon_group':
+            $r = save_addon_group($in);
+            return $r + ['groups' => addon_groups_admin()];
+        case 'archive_addon_group':
+            $name = archive_addon_group((int) ($in['addon_group_id'] ?? 0));
+            return ['name' => $name, 'groups' => addon_groups_admin()];
         case 'featured':
             set_featured((int) ($in['product_id'] ?? 0), !empty($in['on']));
             return [];

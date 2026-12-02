@@ -1,6 +1,6 @@
 /* ==========================================================================
    Inventory: expand a product to see its batches, log a batch, bake from frozen,
-   write off, correct a count, archive an empty batch, switch products on or off.
+   write off, correct a count, delete (soft) an empty batch, switch products on or off.
    ========================================================================== */
 (function () {
   "use strict";
@@ -180,8 +180,8 @@
 
   async function archive(id) {
     const b = batches[id];
-    if (!(await App.confirm({ title: "Archive " + b.code + "?", text: "It's used up. Archiving hides it from this list; its history stays in Stock movements.", confirm: "Archive batch" }))) return;
-    try { await App.api("api/inventory.php", { action: "archive", batch_id: b.id }); done(b.code + " archived.", b.product); }
+    if (!(await App.confirm({ title: "Are you sure you want to delete batch " + b.code + "?", text: "It's used up. It leaves this list; the database keeps it as inactive and its history stays in Stock movements.", confirm: "Delete batch", danger: true }))) return;
+    try { await App.api("api/inventory.php", { action: "archive", batch_id: b.id }); done(b.code + " deleted.", b.product); }
     catch (e) { App.fail(e); }
   }
 

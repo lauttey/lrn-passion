@@ -11,6 +11,7 @@ import json
 import random
 import datetime as dt
 from collections import defaultdict
+from model import T
 
 random.seed(20261128)
 
@@ -34,6 +35,9 @@ def fmt(x):
 
 
 def row(table, **kw):
+    pk = T[table].pk_cols
+    if len(pk) == 1 and T[table].col(pk[0]).identity and pk[0] not in kw:
+        kw = {pk[0]: len(data[table]) + 1, **kw}   # link tables got their own ids (soft-delete rule)
     r = {k: fmt(v) for k, v in kw.items()}
     data[table].append(r)
     return r
@@ -367,6 +371,16 @@ for pid in FOOD:
 for pid, gids in sorted(PAG.items()):
     for g in gids:
         row("product_addon_groups", product_id=pid, addon_group_id=g)
+
+# Andrea (customer@passion.test) starred two products; Kevin starred one and later un-starred it
+for uid, pid, when, gone in [(13, 1, dt.datetime(2026, 9, 2, 8, 10), None), (13, 7, dt.datetime(2026, 10, 5, 9, 0), None),
+                             (14, 2, dt.datetime(2026, 9, 9, 7, 45), dt.datetime(2026, 10, 1, 8, 0))]:
+    row("customer_favorites", user_id=uid, product_id=pid, created_at=when, archived_at=gone)
+# a half day for a rented birthday party, and a holiday closure
+row("cafe_special_days", special_date=dt.date(2026, 12, 12), day_type="HALF_DAY", open_time="07:00:00", close_time="12:00:00",
+    reason="PRIVATE_EVENT", note="Birthday booking in the afternoon", created_by=3, created_at=dt.datetime(2026, 11, 20, 9, 0), archived_at=None)
+row("cafe_special_days", special_date=dt.date(2026, 12, 25), day_type="CLOSED", open_time=None, close_time=None,
+    reason="HOLIDAY", note="Christmas Day", created_by=3, created_at=dt.datetime(2026, 11, 20, 9, 5), archived_at=None)
 
 FEATURED = [(1, "uploads/feature-butter-croissant.webp", "Baked every morning"), (13, None, "New this month"), (14, None, None),
             (21, None, "The scholars' favorite"), (35, None, "Our best-selling coffee"), (5, None, None)]

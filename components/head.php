@@ -18,6 +18,7 @@ $__user = current_user();
     <?php foreach ($page_css ?? [] as $css): ?>
     <link rel="stylesheet" href="<?= e(asset($css)) ?>">
     <?php endforeach; ?>
+    <link rel="stylesheet" href="<?= e(asset('styles/motion.css')) ?>">
     <script>
         window.APP = <?= json_encode([
             'base' => base_url(), 'csrf' => csrf_token(), 'user' => $__user ? (int) $__user['user_id'] : null,
