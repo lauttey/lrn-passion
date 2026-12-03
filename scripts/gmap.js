@@ -77,7 +77,74 @@
       });
       const marker = new g.Marker({ position: center, map, draggable: true, title: "Delivery spot" });
       const geocoder = new g.Geocoder();
-      const check = (pos) => {
+
+      // ---- street and barangay for the pin (fills the address box every time the pin moves) ----
+      // 1) Google's Geocoder; 2) Places (New) nearby search, for keys without the Geocoder (e.g. the Maps Demo Key);
+      // 3) OpenStreetMap (Nominatim), free and keyless. Whatever answers first fills "street, Brgy. …".
+      let lastAuto = "";
+      const fillAddress = (street, brgy) => {
+        const parts = [];
+        if (street) parts.push(street);
+        if (brgy) parts.push(/^(brgy|barangay)\b/i.test(brgy) ? brgy : "Brgy. " + brgy);
+        const text = parts.join(", ");
+        if (!text) return false;
+        // keep a house number the customer already typed in front of the same street
+        const typed = o.addressEl.value.trim();
+        const num = typed && typed !== lastAuto ? (typed.match(/^\s*(\d+[A-Za-z-]*|blk\.?\s*\d+[^,]*|lot\s*\d+[^,]*)\s+/i) || [])[1] : "";
+        o.addressEl.value = (num && !text.startsWith(num) ? num + " " : "") + text;
+        lastAuto = o.addressEl.value;
+        o.addressEl.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      };
+      const fromComponents = (comps) => {
+        let street = "", route = "", brgy = "", num = "";
+        (comps || []).forEach((c) => {
+          const t = c.types || [], name = c.long_name || c.longText || "";
+          if (t.includes("street_number")) num = name;
+          if (t.includes("route") && !route) route = name;
+          if (!brgy && (t.includes("sublocality_level_1") || t.includes("sublocality") || t.includes("neighborhood") || t.includes("administrative_area_level_5"))) brgy = name;
+        });
+        street = [num, route].filter(Boolean).join(" ").replace(/^Unnamed Road$/i, "");
+        return { street, brgy };
+      };
+      const placesNearby = async (lat, lng) => {
+        if (!g.places || !g.places.Place || !g.places.Place.searchNearby) return null;
+        const { places } = await g.places.Place.searchNearby({
+          locationRestriction: { center: { lat, lng }, radius: 120 }, maxResultCount: 5,
+          fields: ["addressComponents", "formattedAddress"], rankPreference: g.places.SearchNearbyRankPreference ? g.places.SearchNearbyRankPreference.DISTANCE : undefined,
+        });
+        for (const pl of places || []) {
+          const r = fromComponents((pl.addressComponents || []).map((c) => ({ types: c.types, long_name: c.longText })));
+          if (r.street || r.brgy) return r;
+        }
+        return null;
+      };
+      const osm = async (lat, lng) => {
+        const res = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=en&lat=" + lat + "&lon=" + lng);
+        if (!res.ok) return null;
+        const a = (await res.json()).address || {};
+        return { street: [a.house_number, a.road || a.pedestrian || a.residential].filter(Boolean).join(" "),
+          brgy: a.village || a.quarter || a.suburb || a.neighbourhood || a.hamlet || a.city_district || "" };
+      };
+      let lookupId = 0;
+      const lookupAddress = async (lat, lng, googleComps) => {
+        const id = ++lookupId;
+        let r = googleComps ? fromComponents(googleComps) : null;
+        if (!r || !r.brgy || !r.street) {
+          for (const src of [placesNearby, osm]) {
+            try {
+              const x = await src(lat, lng);
+              if (x) r = { street: (r && r.street) || x.street, brgy: (r && r.brgy) || x.brgy };
+            } catch (e) { /* that source is not available: try the next */ }
+            if (r && r.street && r.brgy) break;
+          }
+        }
+        if (id !== lookupId) return;   // the pin moved again meanwhile
+        if (r && fillAddress(r.street, r.brgy)) {
+          status((state.ok ? "Pin is in " + (state.city || "Pampanga") + ". " : "") + "We filled in the street and barangay: add your house number if it's missing.", state.ok ? "ok" : "bad");
+        }
+      };
+      const check = (pos, fill = true) => {
         state.lat = pos.lat(); state.lng = pos.lng();
         status("Checking the address…");
         geocoder.geocode({ location: pos }).then(({ results }) => {
@@ -92,15 +159,15 @@
           state.city = city;
           state.ok = inPampanga;
           state.why = inPampanga ? "" : "That spot is outside Pampanga. We only deliver within Pampanga.";
-          if (first && inPampanga && !o.addressEl.value.trim()) o.addressEl.value = first.formatted_address.replace(/, Philippines$/, "");
           state.address = o.addressEl.value.trim();
           status(inPampanga ? "Pin is in " + (city || "Pampanga") + ". Drag it to the exact spot." : state.why, inPampanga ? "ok" : "bad");
           emit();
+          if (inPampanga && fill) lookupAddress(state.lat, state.lng, [].concat(...results.slice(0, 3).map((r) => r.address_components)));
         }).catch((err) => {
           // Google refused the address lookup (for example a Maps Demo Key without the Geocoder, or a quota):
           // fall back to the Pampanga box the server also checks, and the nearest town in the list
           if (err && /REQUEST_DENIED|OVER_QUERY_LIMIT|OVER_DAILY_LIMIT/.test(String(err.code || err.message || err))) {
-            boxCheck(pos);
+            boxCheck(pos, fill);
           } else {
             state.ok = false; state.why = "Couldn't check that spot. Try moving the pin.";
             status(state.why, "bad"); emit();
@@ -108,7 +175,7 @@
         });
       };
       // pin check without the address lookup: inside the Pampanga box, town = the nearest one in the list
-      const boxCheck = (pos) => {
+      const boxCheck = (pos, fill = true) => {
         const lat = pos.lat(), lng = pos.lng();
         const inside = lat >= BOX.south && lat <= BOX.north && lng >= BOX.west && lng <= BOX.east;
         let best = "", dist = Infinity;
@@ -120,17 +187,17 @@
         state.ok = inside;
         state.why = inside ? "" : "That spot is outside Pampanga. We only deliver within Pampanga.";
         state.address = o.addressEl.value.trim();
-        status(inside ? "Pin is near " + best + ". Type the street and landmark in the address box." : state.why, inside ? "ok" : "bad");
+        status(inside ? "Pin is near " + best + "." + (fill ? " Looking up the street…" : " Drag it to your spot.") : state.why, inside ? "ok" : "bad");
         emit();
+        if (inside && fill) lookupAddress(lat, lng, null);
       };
       marker.addListener("dragend", () => check(marker.getPosition()));
       map.addListener("click", (e) => { marker.setPosition(e.latLng); check(e.latLng); });
       // jump the pin to a searched place
-      const goTo = (loc, address) => {
-        map.panTo(loc); map.setZoom(16);
+      const goTo = (loc) => {
+        map.panTo(loc); map.setZoom(17);
         marker.setPosition(loc);
-        if (address) o.addressEl.value = address.replace(/, Philippines$/, "");
-        check(marker.getPosition());
+        check(marker.getPosition());   // fills the street and barangay of the spot
       };
       if (o.searchEl && g.places && g.places.PlaceAutocompleteElement) {
         // new search box (Places API (New)): replaces the plain input, limited to the Pampanga box
@@ -158,7 +225,7 @@
       }
       o.addressEl.addEventListener("input", () => { state.address = o.addressEl.value.trim(); emit(); });
       status("Drag the pin or search for your place.");
-      check(marker.getPosition());
+      check(marker.getPosition(), false);   // the starting spot: check it, but leave the address box for the customer
     }).catch((err) => fallback(err.message));
 
     return { state: () => state };

@@ -58,4 +58,16 @@
     });
     show(0);
   });
+
+  // ---------- calendar section: switch months ----------
+  document.querySelectorAll("[data-cal]").forEach((cal) => {
+    cal.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-cal-go]");
+      if (!b || b.disabled) return;
+      const to = b.dataset.calGo;
+      cal.querySelectorAll("[data-cal-month]").forEach((m) => { m.hidden = m.dataset.calMonth !== to; });
+      const btn = cal.querySelector("[data-cal-month='" + to + "'] [data-cal-go]:not([disabled])");
+      if (btn) btn.focus();
+    });
+  });
 })();

@@ -4,7 +4,7 @@
 
 Table names in SQL Server are `lrnpassion_<name>` (system name, then the data), for example `lrnpassion_products`. The app code uses the short names after the prefix.
 
-Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0)` timestamps, `NVARCHAR` text (Filipino names and the peso sign need Unicode), money as `DECIMAL(10,2)`, flags as `BIT`. Status values are kept in CHECK constraints or the `order_statuses` lookup table. Nothing is ever deleted: rows that can be removed have an `archived_at` column instead.
+Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0)` timestamps, `NVARCHAR` text (Filipino names and the peso sign need Unicode), money as `DECIMAL(10,2)`, flags as `BIT`. Status values are kept in CHECK constraints or the `order_statuses` lookup table. Nothing is ever deleted: rows that can be removed have an `archived_at` column instead. Tables an admin manages also have `deleted_at`: archived rows can be restored from Manage → Archive, deleted rows are hidden for good but kept as a record.
 
 ## Contents
 
@@ -37,7 +37,8 @@ Demo rows: 28
 | `last_login_at` | DATETIME2(0) | yes |  |  | Last successful sign-in |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_roles
 
@@ -217,7 +218,8 @@ Demo rows: 10
 | `category_name` | NVARCHAR(60) | no | UQ (rows in use) |  | Category name |
 | `description` | NVARCHAR(255) | yes |  |  | Short description |
 | `display_order` | INT | no |  | DEFAULT 0 | Order on the menu |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_products
 
@@ -242,7 +244,8 @@ Demo rows: 64
 | `display_order` | INT | no |  | DEFAULT 0 | Order inside its category |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 - Check: `base_price >= 0`
 
@@ -276,7 +279,8 @@ Demo rows: 5
 | `is_required` | BIT | no |  | DEFAULT 0 | Customer must choose an option |
 | `max_selections` | TINYINT | yes |  |  | Most options allowed for MULTIPLE groups |
 | `sort_order` | INT | no |  | DEFAULT 0 | Order shown |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_addons
 
@@ -343,7 +347,8 @@ Demo rows: 1019
 | `notes` | NVARCHAR(255) | yes |  |  | Notes |
 | `created_by` | INT | yes | FK → lrnpassion_users.user_id |  | Who logged the batch |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
-| `archived_at` | DATETIME2(0) | yes |  |  | When a batch logged by mistake was archived (NULL = real batch) |
+| `archived_at` | DATETIME2(0) | yes |  |  | Not used for batches: a batch is deleted, not archived |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 - Check: `quantity_made > 0`
 - Check: `quantity_on_hand >= 0`
@@ -624,7 +629,7 @@ Demo rows: 8
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `section_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `section_type` | NVARCHAR(15) | no | UQ (rows in use) | IN (CAROUSEL, FEATURED, MENU, ABOUT, EVENTS, VISIT, REVIEWS, GALLERY, STEPS) | Kind of section (one of each) |
+| `section_type` | NVARCHAR(15) | no | UQ (rows in use) | IN (CAROUSEL, FEATURED, MENU, ABOUT, EVENTS, VISIT, REVIEWS, GALLERY, STEPS, CALENDAR) | Kind of section (one of each) |
 | `template_code` | NVARCHAR(30) | no |  |  | Chosen design, e.g. grid-4, split-left |
 | `heading` | NVARCHAR(120) | yes |  |  | Section heading |
 | `subheading` | NVARCHAR(255) | yes |  |  | Line under the heading |
@@ -636,7 +641,8 @@ Demo rows: 8
 | `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who last changed it |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_carousel_slides
 
@@ -660,7 +666,8 @@ Demo rows: 4
 | `is_visible` | BIT | no |  | DEFAULT 1 | 0 = hidden but kept |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_carousel_slide_buttons
 
@@ -711,7 +718,8 @@ Demo rows: 3
 | `is_visible` | BIT | no |  | DEFAULT 1 | 0 = hidden but kept |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_gallery_photos
 
@@ -725,7 +733,8 @@ Demo rows: 6
 | `caption` | NVARCHAR(150) | yes |  |  | Caption |
 | `display_order` | INT | no |  | DEFAULT 0 | Order shown |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ## System & audit
 
@@ -753,7 +762,7 @@ Demo rows: 66
 |---|---|---|---|---|---|
 | `audit_id` | BIGINT | no | PK | IDENTITY(1,1) | Primary key |
 | `user_id` | INT | yes | FK → lrnpassion_users.user_id |  | Who did it (NULL = system or failed sign-in) |
-| `action` | NVARCHAR(20) | no |  | IN (CREATE, UPDATE, ARCHIVE, RESTORE, LOGIN, LOGOUT, LOGIN_FAILED, STATUS_CHANGE, PAYMENT, GRADE) | Kind of action |
+| `action` | NVARCHAR(20) | no |  | IN (CREATE, UPDATE, ARCHIVE, RESTORE, DELETE, LOGIN, LOGOUT, LOGIN_FAILED, STATUS_CHANGE, PAYMENT, GRADE) | Kind of action |
 | `module` | NVARCHAR(50) | no |  |  | Area of the system, e.g. Menu |
 | `table_name` | NVARCHAR(60) | yes |  |  | Table affected |
 | `record_id` | NVARCHAR(40) | yes |  |  | Key of the row affected |

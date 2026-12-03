@@ -70,7 +70,7 @@ if ($id) {
 
 $mine = customer_orders((int) $me['user_id']);
 $page_title = 'My orders';
-$page_subtitle = count($mine['ongoing']) ? count($mine['ongoing']) . ' on the way · tap an order to follow it, or the chat button to message the café' : 'Tap an order to see it and get its receipt, or the chat button to message the café';
+$page_subtitle = count($mine['ongoing']) ? count($mine['ongoing']) . ' on the way · tap an order to follow it, or the chat button to chat with Passion staff' : 'Tap an order to see it and get its receipt, or the chat button to chat with Passion staff';
 require ROOT_PATH . '/components/app-start.php';
 
 function order_card(array $o, array $images, bool $live): string
@@ -120,13 +120,20 @@ function order_card(array $o, array $images, bool $live): string
         </div>
     </section>
     <?php endif; ?>
-    <?php if ($mine['past']): ?>
-    <section class="sec">
-        <div class="sec-head"><h2>Past orders</h2><p><?= count($mine['past']) ?> orders</p></div>
+    <?php if ($mine['past']):
+        // collapsed while something is on the way (so the live orders stay on top); the newest few show, the rest behind a button
+        $toRate = count(array_filter($mine['past'], fn ($o) => $o['status_code'] === 'COMPLETED'));
+        $first = 6; ?>
+    <details class="sec past-orders"<?= $mine['ongoing'] ? '' : ' open' ?>>
+        <summary class="sec-head past-head"><span class="past-chevron"><?= icon('chevron-down') ?></span><h2>Past orders</h2>
+            <p><?= count($mine['past']) ?> order<?= count($mine['past']) === 1 ? '' : 's' ?><?= $toRate ? ' · ' . $toRate . ' to rate' : '' ?></p></summary>
         <div class="ocards">
-            <?php foreach ($mine['past'] as $o): ?><?= order_card($o, $images, false) ?><?php endforeach; ?>
+            <?php foreach ($mine['past'] as $i => $o): ?><?= $i === $first ? '</div><div class="ocards past-more" data-past-more hidden>' : '' ?><?= order_card($o, $images, false) ?><?php endforeach; ?>
         </div>
-    </section>
+        <?php if (count($mine['past']) > $first): ?>
+        <p class="past-more-row"><button type="button" class="btn" data-show-past><?= icon('chevron-down') ?>Show <?= count($mine['past']) - $first ?> older order<?= count($mine['past']) - $first === 1 ? '' : 's' ?></button></p>
+        <?php endif; ?>
+    </details>
     <?php endif; ?>
 </div>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

@@ -94,7 +94,10 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - payment: cash, or online through PayMongo (stand-in page for now)
   - order-placed screen with icon-tile progress
 - **Closed hours**: a banner shows when the café opens next, and customers can still order ahead; those orders start at the next opening. On half days the shorter hours are shown.
-- **My orders**: progress tiles, chat with the café, runner name for deliveries, ratings, reorder.
+- **My orders**: progress tiles, chat with Passion staff, runner name for deliveries, ratings, reorder. Past orders fold away while something is on the way; the newest 6 show, older ones behind "Show N older orders".
+- **Phone tab bar**: on phones customers get Menu · My orders · Cart at the bottom (with counts).
+- **Notifications**: the bell has "Mark all as read".
+- **AI Chatbot** (bottom-right): role-based, read-only answers about the menu, hours, their orders and account; it explains how to reach a real person ("Chat with Passion Staff" on an order).
 - **Order alerts**: polling every 15 s, a chime, and browser notifications.
 
 ### Staff
@@ -104,37 +107,44 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - drag and drop, but only to the next stage
   - pick a runner when an order goes out for delivery
   - "Starts …" on orders placed while closed
-- **Order history**: past orders, searchable.
+  - a **Next step** button on every ticket, waiting-time colours, and for new orders a chime, a flashing tab title, a browser notification and a glow (sound can be switched off)
+  - four layouts (board, list, table, tiles), remembered per browser
+- **Order history**: past orders, searchable and filterable, with **Export CSV** of the filtered list.
 - **POS**: walk-in and phone orders through the same wizard, with a QR Ph payment stand-in.
 - **Inventory**:
   - log a batch into the freezer or as ready, and bake from frozen
   - write off waste, correct counts
   - every change is a stock movement
   - orders take ready stock first (soonest expiry), then frozen
-- **Schedule**: a staff member's own duties.
+  - sorted attention-first (expired, expiring, then low or sold out) with a "Log a batch" button on those rows; table or card layout
+- **Schedule**: a staff member's own duties, a **Today** view, and their own name opens their own grade summary (they never see other staff's grades).
 
 ### Admin
+- **Today** (`pages/admin/today.php`, where admins land after signing in): orders waiting, sales so far, stock to check, shifts to grade (rate them right there) and closed/half days coming up, each linking to its page.
 - **Analytics** (sales and dashboards).
 - **Schedule & grades**:
   - shifts and stations per day
   - an **Automatic** tick box per day that rotates stations from each person's previous duty
   - daily 0–100 grades after shifts
+  - a **Today** view, a **grading queue** of finished shifts without a grade, and drag a duty to another day or person
   - click a staff name for a **grade summary** pop-up: average vs the café, highest/lowest, grade bands, by month (or day by day), by station and shift, every graded shift; filters for all time, a month, a date range, station and shift (`staff_grade_summary()`, `api/schedule.php` action `summary`)
-- **Home page builder**: sections such as hero, carousel, featured, about, events, gallery, reviews, visit us and the optional **How to order** (2–6 editable steps, three designs, a start-ordering button), each with templates.
+- **Home page builder**: drag sections to reorder (the arrows still work); How-to-order step icons are picked from icons; sections such as hero, the opening **Calendar** (month or list), , carousel, featured, about, events, gallery, reviews, visit us and the optional **How to order** (2–6 editable steps, three designs, a start-ordering button), each with templates.
 - **Menu**:
   - categories and products, with photos, sizes, add-ons and stock settings
   - add-on groups and their choices are created and edited from the product pop-up (groups are shared; a choice can be switched off for today or deleted)
   - Switch off for today
-  - Delete (soft)
+  - search and a Show filter (on today, switched off, unavailable, featured), grid or list layout, **Export CSV**
   - featuring products on the home page
-- **Users**: create Staff/Admin accounts, give roles, scholar details, statuses, Delete (soft).
+- **Users**: create Staff/Admin accounts, give roles, scholar details, statuses; search, role/status filters, table or card layout, **Export CSV**.
+- **Archive vs Delete** (everywhere): **Archive** (`archived_at`) hides a thing and it can be restored from **Manage → Archive**, grouped by kind; **Delete** (`deleted_at`) removes it for good as far as the app is concerned (the row stays in the database for history). A deleted name, e-mail or SKU can be used again.
 - **Settings**:
   - café details, with any number of optional social and shop links (stored as JSON in the `social_links` setting)
   - usual opening days and hours
-  - a **calendar**: per date, closed all day, a **half day** with its own hours, or open on a usual day off, plus a reason (Private event, Holiday, Staff training, Maintenance, Other) and a note
+  - a **calendar**: per date, closed all day, a **half day** with its own hours, or open on a usual day off, plus a free-text reason
   - delivery fees and switches
   - connections status
-- **Activity log**: every change, with before and after values.
+- **Activity log**: every change, with before and after values; date from/to and time from/to filters (empty by default).
+- **Everywhere**: buttons show a spinner while they wait for the server, a thin bar runs along the top while the next page loads, empty lists say what goes there, and text meets WCAG AA contrast (`--ink-3`, `--ok`, `--warn`, `--info` darkened; `--rose-strong` behind white text).
 
 ### Database
 - **43 tables in 8 modules**, all prefixed `lrnpassion_`:
@@ -154,12 +164,14 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
 |---|---|
 | `schema.sql` | Builds every `lrnpassion_` table from scratch (drops ours first; wipes our data) |
 | `seed.sql` | Full demo data (four weeks of trading) after `schema.sql` |
-| `reset-small.sql` | Clears our tables and loads a small set with **at least 3 rows in every table**: the admin / staff / customer `@passion.test` accounts plus two more scholars (`kristine.villanueva@`, `joshua.ramos@passion.test`), all with password `passion123`; 6 orders (3 new on the board, 3 completed and rated). `lrn_buildings`' third row is an archived placeholder. Needs `upgrade-soft-delete.sql` to have been run. |
+| `reset-small.sql` | Clears our tables and loads a small set with **at least 3 rows in every table**: the admin / staff / customer `@passion.test` accounts plus two more scholars (`kristine.villanueva@`, `joshua.ramos@passion.test`), all with password `passion123`; 6 orders (3 new on the board, 3 completed and rated). `lrn_buildings`' third row is an archived placeholder. Needs `upgrade-soft-delete.sql` and `upgrade-archive-delete.sql` to have been run. |
 | `move-uploads-folder.sql`, `add-automatic-schedule.sql` | One-time updates (already run) |
 | `add-opening-calendar.sql` | One-time update (superseded by the next one) |
 | `upgrade-soft-delete.sql` | **Pending: run once in SSMS.** Filtered unique indexes, ids for link tables, the favorites table, and calendar day types. Keeps existing data. |
 | `add-lrn-news.sql` | **Pending: run once in SSMS.** La Rose Noire news on the home page: 6 events linking to la-rose-noire.com stories, 2 header slides, 2 gallery photos, and the Events section (set to also show recent past events). The photos are in `uploads/`. Generated by `tools/news_import.py`. |
 | `add-how-to-order.sql` | **Pending: run once in SSMS.** Lets `site_sections.section_type` hold `STEPS` (How to order). Changes no data. |
+| `upgrade-archive-delete.sql` | **Pending: run once in SSMS (after the ones above).** Adds `deleted_at` to the archivable tables (anything archived before becomes deleted, matching the old meaning), rebuilds the unique indexes to ignore deleted rows, allows the DELETE audit action and the CALENDAR home section, and rebuilds the availability view. Needed for Archive/Delete/Restore and the Calendar section. |
+| `turn-off-identity-cache.sql` | **Optional, not run.** Would stop SQL Server from skipping ~1000 ids after a restart (`IDENTITY_CACHE = OFF`), but our account lacks the permission (Msg 15247) and it would affect the whole LRNPH_OJT database. Decided Dec 3 to leave it: the gaps are only in internal ids; order numbers (PSN-yymmdd-nnnn) are counted per day and never skip. A DBA can run it later if wanted. |
 | `fix-empty-settings.sql` | **Pending: run once in SSMS.** Lets `system_settings.setting_value` be empty (NULL), so saving Settings with an emptied optional field (old Facebook/Instagram fields, e-mail…) no longer fails. Keeps all data; safe to run twice. |
 
 ## 5. How the code is organised
@@ -170,6 +182,8 @@ lrn-passion/
 ├── auth/                    sign in, sign up, sign out, roles (auth.php)
 ├── pages/customer|staff|admin/   one PHP file per page; pages/account.php, receipt.php
 ├── api/                     JSON endpoints called by the pages (App.api in scripts/app.js)
+│   ├── archive.php          archive / restore / delete for every archivable table (admin)
+│   ├── export.php           CSV downloads: ?what=users|menu|history (GET, follows the page filters)
 │   └── webhooks/paymongo.php
 ├── includes/
 │   ├── bootstrap.php        loads config, data layer, helpers
@@ -179,7 +193,9 @@ lrn-passion/
 ├── components/              shared PHP UI: ui.php (icons, cards, journey tiles), board, pop-ups, wizard
 ├── connection/              config.php, config_staging.php (secrets, ignored), db.php, mock_store.php,
 │                            sql_store.php, schema_map.php (generated), check.php
-├── scripts/                 app.js (shared), cart.js, wizard.js, pages/*.js
+├── scripts/                 app.js (shared: App.api with button spinners, App.busy/App.spin, App.sortable,
+│                            App.removeRow, layout switcher, table search/filter/paging), cart.js, wizard.js,
+│                            grade-summary.js, pages/*.js
 ├── styles/                  tokens.css, base.css, app.css
 ├── data/                    mock-db.json (demo snapshot), runtime/ (ignored)
 ├── uploads/                 uploaded images (ignored by Git except 2 demo photos)

@@ -14,6 +14,7 @@ $public_links ??= [['Menu', url('index.php#menu')], ['About', url('index.php#abo
             <img class="brand-mark" src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="36" height="36">
             <span class="brand-text"><span class="brand-name">Passion</span><span class="brand-sub">La Rose Noire Foundation</span></span>
         </a>
+        <?php if (function_exists('open_status_pill')): ?><?= open_status_pill() ?><?php endif; ?>
         <nav class="pubnav" id="pubnav" aria-label="Sections">
             <?php foreach ($public_links as [$label, $href]): ?>
             <a href="<?= e($href) ?>"><?= e($label) ?></a>

@@ -10,6 +10,15 @@ require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('staff.inventory');
 
 $inv = inventory_overview();
+// what needs attention first: expired pieces, then expiring soon, then running low or sold out; then by name.
+// Inside each product, batches with stock come first, soonest expiry first.
+$rank = fn ($p) => (int) $p['stock']['expired'] > 0 ? 0 : ((int) $p['stock']['expiring'] > 0 ? 1 : ($p['low'] || $p['availability']['code'] === 'UNAVAILABLE' ? 2 : 3));
+usort($inv, fn ($a, $b) => [$rank($a), $a['product_name']] <=> [$rank($b), $b['product_name']]);
+foreach ($inv as &$__p) {
+    usort($__p['batches'], fn ($a, $b) => [(int) $a['is_empty'], $a['expires_at']] <=> [(int) $b['is_empty'], $b['expires_at']]);
+}
+unset($__p);
+$layout = chosen_layout('inventory', ['table' => 1, 'cards' => 1], 'table');
 $made = array_values(array_filter(catalog(), fn ($p) => $p['stock_mode'] === 'MADE_TO_ORDER'));
 $moves = recent_movements(200);
 $availCounts = ['AVAILABLE' => 0, 'TAKES_LONGER' => 0, 'UNAVAILABLE' => 0];
@@ -97,10 +106,12 @@ require ROOT_PATH . '/components/app-start.php';
                 <option value="expired">Has expired pieces</option>
             </select>
             <span class="grow"></span>
+            <?= layout_switcher('inventory', ['table' => ['Table', 'table'], 'cards' => ['Cards', 'layers']], $layout) ?>
             <span class="avail-legend"><span><i style="background:var(--ok)"></i>Ready</span><span><i style="background:#8ec3d2"></i>Frozen</span></span>
         </div>
-        <div class="panel table-wrap">
-            <table class="table inv-table" id="inv">
+        <p class="small muted inv-order-note">Sorted by what needs attention first: expired, expiring soon, then low or sold out.</p>
+        <div class="panel table-wrap" data-layout-target="inventory" data-layout="<?= e($layout) ?>">
+            <table class="table inv-table" id="inv" data-empty="No products are kept in batches yet. Add one in Admin → Menu and choose “Kept in batches”.">
                 <thead><tr><th>Product</th><th class="num">Ready</th><th class="num">Frozen</th><th>Stock</th><th>Customers see</th><th>Next expiry</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
                 <tbody>
                 <?php
@@ -115,7 +126,8 @@ require ROOT_PATH . '/components/app-start.php';
                     $pid = (int) $p['product_id'];
                     $live = array_filter($p['batches'], fn ($b) => !$b['is_empty']);
                     ?>
-                <tr class="inv-row" data-flags="<?= e(implode(' ', $flags)) ?>" data-pid="<?= $pid ?>">
+                <?php $needs = $p['low'] || $p['availability']['code'] === 'UNAVAILABLE' || (int) $s['expiring'] > 0 || (int) $s['expired'] > 0; ?>
+                <tr class="inv-row<?= $needs ? ' needs-attention' : '' ?>" data-flags="<?= e(implode(' ', $flags)) ?>" data-pid="<?= $pid ?>">
                     <td><div class="inv-prod"><span class="cart-thumb"><img src="<?= e(url(product_image($p))) ?>" alt="" loading="lazy"></span>
                         <div><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= e($p['sku']) ?></small><span hidden><?= e($codes) ?></span></div></div></td>
                     <td class="num"><strong class="<?= (int) $s['ready'] ? '' : 'faint' ?>"><?= (int) $s['ready'] ?></strong></td>
@@ -127,7 +139,11 @@ require ROOT_PATH . '/components/app-start.php';
                         <?php if ((int) $s['expired']): ?><br><span class="bad-text"><?= (int) $s['expired'] ?> expired on hand</span><?php endif; ?>
                     </td>
                     <td class="row-actions">
+                        <?php if ($p['low'] || $p['availability']['code'] !== 'AVAILABLE'): ?>
+                        <button type="button" class="btn btn-sm btn-primary" data-add-batch="<?= $pid ?>" title="<?= e($p['product_name']) ?> is <?= $p['low'] ? 'running low' : 'not ready to sell' ?>: log a new batch"><?= icon('plus') ?>Log a batch</button>
+                        <?php else: ?>
                         <button type="button" class="btn btn-sm" data-add-batch="<?= $pid ?>"><?= icon('plus') ?>Batch</button>
+                        <?php endif; ?>
                         <button type="button" class="expander" data-expand aria-expanded="false" aria-label="Show the batches of <?= e($p['product_name']) ?>"><?= icon('chevron-down') ?></button>
                     </td>
                 </tr>
@@ -170,6 +186,7 @@ require ROOT_PATH . '/components/app-start.php';
     <section data-panel="made" class="tab-panel" hidden>
         <p class="muted" style="margin:14px 0">Drinks and other made-to-order items have no batches. Switch one off when an ingredient runs out; customers see it as unavailable until you switch it back on.</p>
         <div class="made-list">
+            <?php if (!$made): ?><?= empty_state('No made-to-order items', 'Drinks and other items without batches show up here.', '', 'box') ?><?php endif; ?>
             <?php foreach ($made as $p): ?>
             <div class="made-item<?= (int) $p['is_available'] ? '' : ' is-off' ?>">
                 <span class="cart-thumb"><img src="<?= e(url(product_image($p))) ?>" alt="" loading="lazy"></span>
@@ -189,7 +206,7 @@ require ROOT_PATH . '/components/app-start.php';
             </select>
         </div>
         <div class="panel table-wrap">
-            <table class="table table-compact" id="mv" data-page-size="25">
+            <table class="table table-compact" id="mv" data-page-size="25" data-empty="No stock movements yet. Logging, baking, selling or writing off a batch shows up here.">
                 <thead><tr><th>When</th><th>Product</th><th>Batch</th><th>Movement</th><th class="num">Pieces</th><th>Order</th><th>By</th><th>Note</th></tr></thead>
                 <tbody>
                 <?php foreach ($moves as $m): $chg = (int) $m['quantity_change']; ?>

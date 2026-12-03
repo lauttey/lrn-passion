@@ -1,12 +1,15 @@
 <?php
 /**
  * Staff: the live order board. Orders move Order placed → Preparing → Ready / Out for delivery → Done.
- * A ticket shows only its number, its age and a chat button; clicking it opens the whole order in a pop-up
+ * A ticket shows its number, how long it has waited (green, amber, red), the customer and items, a chat button and
+ * one big Next step button; clicking it opens the whole order in a pop-up
  * (components/order-popup.php). Each column scrolls on its own. The page checks for changes every few
  * seconds and redraws only the board.
  *   ?id=123             open that order's pop-up on load
  *   ?partial=board      JSON: the board HTML (used by the refresh)
  *   ?popup=123          JSON: the pop-up HTML for one order
+ * Layouts (Board / List / Table / Tiles) are kept per browser (cookie passion_layout_staff-orders). A new order
+ * plays a chime, flashes the tab title and shows a desktop notification when allowed (scripts/pages/board.js).
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('staff.orders');
@@ -14,9 +17,10 @@ require ROOT_PATH . '/components/order-popup.php';
 
 order_popup_serve($me);
 
+$layout = chosen_layout('staff-orders', BOARD_LAYOUTS, 'board');
 if (isset($_GET['partial'])) {
     $queue = staff_queue((int) $me['user_id']);
-    json_out(['ok' => true, 'html' => render_board($queue), 'placed' => count($queue['PLACED']), 'awaiting' => count(awaiting_orders()), 'version' => queue_version()]);
+    json_out(['ok' => true, 'html' => render_board($queue, $layout), 'placed' => count($queue['PLACED']), 'awaiting' => count(awaiting_orders()), 'version' => queue_version()]);
 }
 $queue = staff_queue((int) $me['user_id']);
 $awaiting = awaiting_orders();
@@ -53,6 +57,8 @@ require ROOT_PATH . '/components/app-start.php';
     </details>
     <?php endif; ?>
     <span class="grow"></span>
+    <button type="button" class="btn btn-sm btn-ghost sound-toggle" data-sound-toggle aria-pressed="true" title="Play a sound and flash the tab when a new order comes in"><?= icon('bell') ?><span>Sound on</span></button>
+    <?= layout_switcher('staff-orders', BOARD_LAYOUTS, $layout) ?>
     <span class="small muted" data-updated>Updated <?= e(date('g:i A')) ?></span>
 </div>
 
@@ -62,7 +68,7 @@ require ROOT_PATH . '/components/app-start.php';
     <?php endforeach; ?>
 </div>
 
-<div data-board-wrap data-show="PLACED"><?= render_board($queue) ?></div>
+<div data-board-wrap data-show="PLACED" data-layout-target="staff-orders" data-layout="<?= e($layout) ?>"><?= render_board($queue, $layout) ?></div>
 
 <?= order_popup_markup() ?>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

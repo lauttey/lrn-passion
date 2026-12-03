@@ -14,7 +14,7 @@ $byCat = [];
 foreach ($all as $p) {
     $byCat[(int) $p['category_id']][] = $p;
 }
-$live = array_values(array_filter($cats, fn ($c) => empty($c['archived_at'])));
+$live = array_values(array_filter($cats, fn ($c) => !is_removed($c)));
 $groups = addon_groups_admin();   // with their choices; edited from the product pop-up
 $products = [];
 foreach ($all as $p) {
@@ -36,7 +36,8 @@ function manage_tools(array $p): string
         . '<span class="grow"></span>'
         . '<button type="button" class="icon-btn' . ($feat ? ' star-on' : '') . '" data-feature="' . (int) $p['product_id'] . '" aria-pressed="' . ($feat ? 'true' : 'false') . '" title="' . ($feat ? 'Featured. Click to stop featuring' : 'Feature on the home page and the Order page') . '">' . icon('star') . '</button>'
         . '<button type="button" class="icon-btn" data-edit-product="' . (int) $p['product_id'] . '" title="Edit ' . e($p['product_name']) . '">' . icon('edit') . '</button>'
-        . '<button type="button" class="icon-btn is-delete" data-archive-product="' . (int) $p['product_id'] . '" data-name="' . e($p['product_name']) . '" title="Delete ' . e($p['product_name']) . '" aria-label="Delete ' . e($p['product_name']) . '">' . icon('trash') . '</button>'
+        . remove_buttons('products', (int) $p['product_id'], $p['product_name'], ['compact' => true,
+            'note' => 'It leaves the menu, the POS and the featured list; past orders keep it. To take it off for today only, switch it off instead.'])
         . '</div>';
 }
 
@@ -47,6 +48,7 @@ $page_actions = '<button type="button" class="btn btn-primary" data-add-category
 $page_js = ['scripts/pages/menu-admin.js'];
 $page_data = ['products' => $products, 'categories' => array_map(fn ($c) => ['id' => (int) $c['category_id'], 'name' => $c['category_name'], 'desc' => $c['description']], $live), 'groups' => $groups];
 $page_class = 'menu-manage';
+$layout = chosen_layout('admin-menu', ['grid' => 1, 'list' => 1], 'grid');
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <div class="manage-banner">
@@ -55,10 +57,26 @@ require ROOT_PATH . '/components/app-start.php';
     <span class="avail-legend"><span><i style="background:var(--ok)"></i>Ready stock</span><span><i style="background:#8ec3d2"></i>Frozen only</span><span><i style="background:var(--bad)"></i>Unavailable</span></span>
 </div>
 
+<div class="toolbar menu-tools" style="margin-bottom:10px">
+    <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Product, category or SKU" data-menu-search aria-label="Search the menu"></div>
+    <select class="select input-sm" data-menu-show aria-label="Show">
+        <option value="">Every product</option><option value="on">On today</option><option value="off">Switched off today</option><option value="unavailable">Unavailable now</option><option value="featured">Featured</option>
+    </select>
+    <span class="small muted" data-menu-count></span>
+    <span class="grow"></span>
+    <a class="btn" href="<?= e(url('api/export.php?what=menu')) ?>" data-export="menu" title="Download the products shown for Excel or Google Sheets"><?= icon('download') ?>Export CSV</a>
+</div>
+<p class="panel muted" data-menu-none hidden style="padding:28px;text-align:center">Nothing matches. Clear the search or pick "Every product".</p>
+<div class="spread" style="margin-bottom:8px"><span class="small muted">Show the menu as</span><?= layout_switcher('admin-menu', ['grid' => ['Cards', 'layers'], 'list' => ['List', 'menu']], $layout) ?></div>
+<div data-layout-target="admin-menu" data-layout="<?= e($layout) ?>">
 <nav class="catbar" aria-label="Categories">
     <?php foreach ($live as $c): ?><a class="chip" href="#cat<?= (int) $c['category_id'] ?>" data-catlink><?= e($c['category_name']) ?></a><?php endforeach; ?>
 </nav>
 
+<?php if (!$live): ?>
+<div class="panel"><?= empty_state('No categories yet', 'Add a category first (for example Breads or Coffee), then add products to it. Archived categories are in Manage → Archive.',
+    '<button type="button" class="btn btn-primary" data-add-category>' . icon('plus') . 'Add category</button>', 'menu-book') ?></div>
+<?php endif; ?>
 <?php foreach ($live as $i => $c):
     $list = array_values(array_filter($byCat[(int) $c['category_id']] ?? [], fn ($p) => !$p['is_archived'])); ?>
 <section class="sec" id="cat<?= (int) $c['category_id'] ?>">
@@ -68,7 +86,8 @@ require ROOT_PATH . '/components/app-start.php';
             <button type="button" class="icon-btn" data-move-cat="<?= (int) $c['category_id'] ?>" data-dir="-1" title="Move up"<?= $i === 0 ? ' disabled' : '' ?>><?= icon('chevron-up') ?></button>
             <button type="button" class="icon-btn" data-move-cat="<?= (int) $c['category_id'] ?>" data-dir="1" title="Move down"<?= $i === count($live) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
             <button type="button" class="icon-btn" data-edit-cat="<?= (int) $c['category_id'] ?>" title="Rename"><?= icon('edit') ?></button>
-            <button type="button" class="icon-btn is-delete" data-archive-cat="<?= (int) $c['category_id'] ?>" data-name="<?= e($c['category_name']) ?>" data-count="<?= count($list) ?>" title="Delete the category"><?= icon('trash') ?></button>
+            <?= remove_buttons('categories', (int) $c['category_id'], 'the ' . $c['category_name'] . ' category', ['compact' => true,
+                'note' => count($list) ? 'Its ' . count($list) . ' product' . (count($list) === 1 ? '' : 's') . ' leave the menu with it (deleting also deletes them).' : '']) ?>
         </div>
     </div>
     <div class="pgrid">
@@ -79,5 +98,6 @@ require ROOT_PATH . '/components/app-start.php';
     </div>
 </section>
 <?php endforeach; ?>
+</div>
 
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

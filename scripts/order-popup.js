@@ -37,7 +37,9 @@
     openId = Number(id);
     opener = from || null;
     title.textContent = "Loading…";
-    body.innerHTML = "<p class='muted'>Loading the order…</p>";
+    body.innerHTML = "<div class='pop-skeleton' aria-busy='true' aria-label='Loading the order'>" +
+      "<span class='skeleton' style='height:22px;width:45%'></span><span class='skeleton' style='height:14px;width:70%'></span>" +
+      "<span class='skeleton' style='height:64px'></span><span class='skeleton' style='height:64px'></span><span class='skeleton' style='height:40px;width:60%'></span></div>";
     if (!dlg.open) dlg.showModal();
     setUrl(openId);
     changed();

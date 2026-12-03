@@ -85,4 +85,13 @@
       } catch (err) { /* try again later */ }
     }, 25000);
   }
+
+  // Past orders: "Show N older orders" reveals the rest
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-show-past]");
+    if (!b) return;
+    const more = document.querySelector("[data-past-more]");
+    if (more) more.hidden = false;
+    b.parentNode.remove();
+  });
 })();

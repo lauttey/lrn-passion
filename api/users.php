@@ -8,7 +8,7 @@ api_run(function (array $in) {
         case 'save':
             return save_user($me, $in);
         case 'archive':
-            return ['name' => set_user_archived($me, (int) ($in['user_id'] ?? 0), !empty($in['archive']))];
+            return ['name' => delete_row('users', (int) ($in['user_id'] ?? 0), $me)];   // older pages; see api/archive.php
     }
     fail('Unknown action.');
 });

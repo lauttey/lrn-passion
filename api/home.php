@@ -32,14 +32,22 @@ api_run(function (array $in) {
             update_section($me, $id, ['is_visible' => !empty($in['on'])]);
             return [];
         case 'remove_section':
-            return ['label' => remove_section($id)];
+            return ['label' => delete_row('site_sections', $id)];
+        case 'reorder_sections':   // drag and drop: every section in use, top to bottom
+            $live = array_map(fn ($x) => (int) $x['section_id'], site_sections());
+            $ids = array_values(array_map('intval', (array) ($in['ids'] ?? [])));
+            if (count($ids) !== count($live) || array_diff($ids, $live)) {
+                fail('The sections changed meanwhile. Reload the page and try again.');
+            }
+            reorder('site_sections', 'section_id', 'display_order', $ids, 'Home page', 'the home page sections');
+            return [];
         case 'move_section':
             move_row('site_sections', 'section_id', 'display_order', $id, (int) ($in['dir'] ?? 0), 'the home page sections');
             return [];
         case 'save_slide':
             return save_slide($in);
         case 'archive_slide':
-            return ['name' => set_archived('carousel_slides', $id, !empty($in['archive']))];
+            return ['name' => delete_row('carousel_slides', $id)];
         case 'move_slide':
             move_row('carousel_slides', 'slide_id', 'display_order', $id, (int) ($in['dir'] ?? 0), 'the carousel slides');
             return [];
@@ -58,12 +66,12 @@ api_run(function (array $in) {
         case 'save_event':
             return save_event($in);
         case 'archive_event':
-            return ['name' => set_archived('site_events', $id, true)];
+            return ['name' => delete_row('site_events', $id)];
         case 'add_photo':
             add_gallery_photo((string) ($in['path'] ?? ''), (string) ($in['caption'] ?? ''));
             return [];
         case 'archive_photo':
-            set_archived('gallery_photos', $id, true);
+            delete_row('gallery_photos', $id);
             return [];
         case 'move_photo':
             move_row('gallery_photos', 'photo_id', 'display_order', $id, (int) ($in['dir'] ?? 0), 'the gallery photos');

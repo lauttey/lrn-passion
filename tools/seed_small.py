@@ -296,7 +296,7 @@ def main():
          "         joshua.ramos@passion.test         Staff (a scholar)",
          "     - at least 3 rows in every table; order_statuses and system_settings keep all their rows",
          "     - lrn_buildings: LRN 1 and LRN 2, plus an archived placeholder (the map still shows two)",
-         "   Needs the current table design: run upgrade-soft-delete.sql first if you haven't.",
+         "   Needs the current table design: run upgrade-soft-delete.sql and then upgrade-archive-delete.sql first if you haven't.",
          "   ========================================================================== */",
          "USE LRNPH_OJT;", "GO", "SET NOCOUNT ON;", "GO", "BEGIN TRANSACTION;"]
     for name in reversed(order):

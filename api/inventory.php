@@ -30,7 +30,7 @@ api_run(function (array $in) {
             if ((int) $b['quantity_on_hand'] > 0) {
                 fail('This batch still has ' . (int) $b['quantity_on_hand'] . ' pieces. Write them off or correct the count first.');
             }
-            return ['name' => set_archived('inventory_batches', $batchId, true)];
+            return ['name' => delete_row('inventory_batches', $batchId)];
         case 'available':
             return ['name' => set_product_available((int) ($in['product_id'] ?? 0), !empty($in['on']))];
     }

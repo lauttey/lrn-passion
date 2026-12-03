@@ -79,12 +79,13 @@ CREATE TABLE dbo.lrnpassion_users (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_users_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_users PRIMARY KEY (user_id),
     CONSTRAINT CK_lrnpassion_users_account_status CHECK (account_status IN ('ACTIVE', 'INACTIVE', 'SUSPENDED')),
     CONSTRAINT FK_lrnpassion_users_created_by FOREIGN KEY (created_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_users_created_by ON dbo.lrnpassion_users (created_by);
-CREATE UNIQUE INDEX UX_lrnpassion_users_email ON dbo.lrnpassion_users (email) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_users_email ON dbo.lrnpassion_users (email) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_roles — Users & access ----
@@ -277,9 +278,10 @@ CREATE TABLE dbo.lrnpassion_categories (
     description NVARCHAR(255) NULL,
     display_order INT NOT NULL CONSTRAINT DF_lrnpassion_categories_display_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_categories PRIMARY KEY (category_id)
 );
-CREATE UNIQUE INDEX UX_lrnpassion_categories_category_name ON dbo.lrnpassion_categories (category_name) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_categories_category_name ON dbo.lrnpassion_categories (category_name) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_products — Menu ----
@@ -302,13 +304,14 @@ CREATE TABLE dbo.lrnpassion_products (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_products_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_products PRIMARY KEY (product_id),
     CONSTRAINT CK_lrnpassion_products_stock_mode CHECK (stock_mode IN ('BATCHES', 'MADE_TO_ORDER')),
     CONSTRAINT CK_lrnpassion_products_price CHECK (base_price >= 0),
     CONSTRAINT FK_lrnpassion_products_category_id FOREIGN KEY (category_id) REFERENCES dbo.lrnpassion_categories (category_id)
 );
 CREATE INDEX IX_lrnpassion_products_category_id ON dbo.lrnpassion_products (category_id);
-CREATE UNIQUE INDEX UX_lrnpassion_products_sku ON dbo.lrnpassion_products (sku) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_products_sku ON dbo.lrnpassion_products (sku) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_product_sizes — Menu ----
@@ -338,10 +341,11 @@ CREATE TABLE dbo.lrnpassion_addon_groups (
     max_selections TINYINT NULL,
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_addon_groups_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_addon_groups PRIMARY KEY (addon_group_id),
     CONSTRAINT CK_lrnpassion_addon_groups_selection_type CHECK (selection_type IN ('SINGLE', 'MULTIPLE'))
 );
-CREATE UNIQUE INDEX UX_lrnpassion_addon_groups_group_name ON dbo.lrnpassion_addon_groups (group_name) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_addon_groups_group_name ON dbo.lrnpassion_addon_groups (group_name) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_addons — Menu ----
@@ -409,6 +413,7 @@ CREATE TABLE dbo.lrnpassion_inventory_batches (
     created_by INT NULL,
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_inventory_batches_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_inventory_batches PRIMARY KEY (batch_id),
     CONSTRAINT CK_lrnpassion_inventory_batches_batch_state CHECK (batch_state IN ('FROZEN', 'READY')),
     CONSTRAINT CK_lrnpassion_inventory_batches_made CHECK (quantity_made > 0),
@@ -420,7 +425,7 @@ CREATE TABLE dbo.lrnpassion_inventory_batches (
 CREATE INDEX IX_lrnpassion_inventory_batches_product_id ON dbo.lrnpassion_inventory_batches (product_id);
 CREATE INDEX IX_lrnpassion_inventory_batches_parent_batch_id ON dbo.lrnpassion_inventory_batches (parent_batch_id);
 CREATE INDEX IX_lrnpassion_inventory_batches_created_by ON dbo.lrnpassion_inventory_batches (created_by);
-CREATE UNIQUE INDEX UX_lrnpassion_inventory_batches_batch_code ON dbo.lrnpassion_inventory_batches (batch_code) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_inventory_batches_batch_code ON dbo.lrnpassion_inventory_batches (batch_code) WHERE deleted_at IS NULL;
 CREATE INDEX IX_lrnpassion_inventory_batches_product_id_batch_state_expires_at ON dbo.lrnpassion_inventory_batches (product_id, batch_state, expires_at);
 GO
 
@@ -746,12 +751,13 @@ CREATE TABLE dbo.lrnpassion_site_sections (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_site_sections_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_site_sections PRIMARY KEY (section_id),
-    CONSTRAINT CK_lrnpassion_site_sections_section_type CHECK (section_type IN ('CAROUSEL', 'FEATURED', 'MENU', 'ABOUT', 'EVENTS', 'VISIT', 'REVIEWS', 'GALLERY', 'STEPS')),
+    CONSTRAINT CK_lrnpassion_site_sections_section_type CHECK (section_type IN ('CAROUSEL', 'FEATURED', 'MENU', 'ABOUT', 'EVENTS', 'VISIT', 'REVIEWS', 'GALLERY', 'STEPS', 'CALENDAR')),
     CONSTRAINT FK_lrnpassion_site_sections_updated_by FOREIGN KEY (updated_by) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_site_sections_updated_by ON dbo.lrnpassion_site_sections (updated_by);
-CREATE UNIQUE INDEX UX_lrnpassion_site_sections_section_type ON dbo.lrnpassion_site_sections (section_type) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_site_sections_section_type ON dbo.lrnpassion_site_sections (section_type) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_carousel_slides — Home page builder ----
@@ -773,6 +779,7 @@ CREATE TABLE dbo.lrnpassion_carousel_slides (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_carousel_slides_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_carousel_slides PRIMARY KEY (slide_id),
     CONSTRAINT CK_lrnpassion_carousel_slides_slide_type CHECK (slide_type IN ('IMAGE', 'VIDEO', 'PRODUCT')),
     CONSTRAINT CK_lrnpassion_carousel_slides_animation CHECK (animation IN ('FADE', 'SLIDE', 'ZOOM', 'KEN_BURNS', 'NONE')),
@@ -833,6 +840,7 @@ CREATE TABLE dbo.lrnpassion_site_events (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_site_events_created_at DEFAULT (SYSDATETIME()),
     updated_at DATETIME2(0) NULL,
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_site_events PRIMARY KEY (event_id)
 );
 GO
@@ -846,6 +854,7 @@ CREATE TABLE dbo.lrnpassion_gallery_photos (
     display_order INT NOT NULL CONSTRAINT DF_lrnpassion_gallery_photos_display_order DEFAULT (0),
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_gallery_photos_created_at DEFAULT (SYSDATETIME()),
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_gallery_photos PRIMARY KEY (photo_id)
 );
 GO
@@ -884,7 +893,7 @@ CREATE TABLE dbo.lrnpassion_audit_logs (
     user_agent NVARCHAR(255) NULL,
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_audit_logs_created_at DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_lrnpassion_audit_logs PRIMARY KEY (audit_id),
-    CONSTRAINT CK_lrnpassion_audit_logs_action CHECK (action IN ('CREATE', 'UPDATE', 'ARCHIVE', 'RESTORE', 'LOGIN', 'LOGOUT', 'LOGIN_FAILED', 'STATUS_CHANGE', 'PAYMENT', 'GRADE')),
+    CONSTRAINT CK_lrnpassion_audit_logs_action CHECK (action IN ('CREATE', 'UPDATE', 'ARCHIVE', 'RESTORE', 'DELETE', 'LOGIN', 'LOGOUT', 'LOGIN_FAILED', 'STATUS_CHANGE', 'PAYMENT', 'GRADE')),
     CONSTRAINT FK_lrnpassion_audit_logs_user_id FOREIGN KEY (user_id) REFERENCES dbo.lrnpassion_users (user_id)
 );
 CREATE INDEX IX_lrnpassion_audit_logs_user_id ON dbo.lrnpassion_audit_logs (user_id);
@@ -950,10 +959,10 @@ SELECT p.product_id,
 FROM dbo.lrnpassion_products AS p
 LEFT JOIN dbo.lrnpassion_inventory_batches AS b
        ON b.product_id = p.product_id
-      AND b.archived_at IS NULL
+      AND b.archived_at IS NULL AND b.deleted_at IS NULL
       AND b.quantity_on_hand > 0
       AND b.expires_at > SYSDATETIME()
-WHERE p.archived_at IS NULL
+WHERE p.archived_at IS NULL AND p.deleted_at IS NULL
 GROUP BY p.product_id, p.product_name, p.stock_mode, p.is_available;
 GO
 

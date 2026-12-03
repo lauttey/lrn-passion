@@ -106,8 +106,8 @@ function chat_button(array $o, int $unread = 0, string $class = 'btn', bool $lab
     return '<button type="button" class="' . e($class) . ' chat-open-btn" data-chat-open="' . (int) $o['order_id'] . '" data-number="' . e($o['order_number']) . '"'
         . ($staff ? ' data-side="STAFF" data-with="' . e($o['customer_first_name']) . '"' : '')
         . (chat_closed($o) ? ' data-chat-closed="1"' : '') . ' aria-label="Chat about ' . e($o['order_number']) . ($unread ? ', ' . $unread . ' new' : '') . '"'
-        . ' title="' . ($staff ? 'Chat with ' . e($o['customer_first_name']) : 'Chat with Passion') . '">'
-        . icon('chat') . ($label ? '<span>' . ($staff ? 'Chat with ' . e($o['customer_first_name']) : 'Chat with Passion') . '</span>' : '')
+        . ' title="' . ($staff ? 'Chat with ' . e($o['customer_first_name']) : 'Chat with Passion Staff') . '">'
+        . icon('chat') . ($label ? '<span>' . ($staff ? 'Chat with ' . e($o['customer_first_name']) : 'Chat with Passion Staff') . '</span>' : '')
         . '<span class="chat-count" data-chat-count' . ($unread ? '' : ' hidden') . '>' . $unread . '</span></button>';
 }
 
@@ -203,6 +203,7 @@ function product_card(array $p, string $mode = 'order', array $opts = []): strin
     $tag = $mode === 'pos' ? 'button type="button"' : 'article';
     $close = $mode === 'pos' ? 'button' : 'article';
     $h = '<' . $tag . ' class="' . $classes . '" id="p' . (int) $p['product_id'] . '" data-product="' . (int) $p['product_id'] . '" data-cat="' . (int) $p['category_id'] . '"' . (isset($opts['order']) ? ' data-order="' . (int) $opts['order'] . '"' : '') . ' data-name="' . e(mb_strtolower($p['product_name'] . ' ' . $p['category_name'])) . '"'
+        . ($mode === 'manage' ? ' data-sku="' . e(mb_strtolower((string) $p['sku'])) . '" data-show="' . trim(((int) $p['is_available'] ? 'on' : 'off') . ($a['code'] === 'UNAVAILABLE' ? ' unavailable' : '') . (!empty($p['featured']) ? ' featured' : '')) . '"' : '')
         . ($mode === 'pos' && $out ? ' disabled' : '') . '>';
     $h .= '<div class="pcard-photo' . ($isCover ? ' is-cover' : ($isPhoto ? ' is-photo' : ' is-drawing')) . '"><img src="' . e($img) . '" alt="" loading="lazy">';
     if (!empty($opts['tagline'])) {
@@ -285,6 +286,48 @@ function stars_html(int $n, int $of = 5): string
     return $h . '</span>';
 }
 
+/**
+ * Archive and Delete buttons for a row (handled by App.removeRow in scripts/app.js).
+ * $opts: compact (icon-only buttons), note (extra line in the confirm box), archive (false = Delete only).
+ */
+function remove_buttons(string $table, int $id, string $name, array $opts = []): string
+{
+    $compact = !empty($opts['compact']);
+    $note = !empty($opts['note']) ? ' data-note="' . e($opts['note']) . '"' : '';
+    $cls = $compact ? 'icon-btn' : 'btn btn-sm btn-ghost';
+    $h = '';
+    if (($opts['archive'] ?? true) !== false) {
+        $h .= '<button type="button" class="' . $cls . ' is-archive" data-archive-row="' . e($table . ':' . $id) . '" data-name="' . e($name) . '"' . $note
+            . ' title="Archive: hide it; restore it any time from Archive"' . ($compact ? ' aria-label="Archive ' . e($name) . '"' : '') . '>'
+            . icon('archive') . ($compact ? '' : 'Archive') . '</button>';
+    }
+    $h .= '<button type="button" class="' . $cls . ' is-delete" data-delete-row="' . e($table . ':' . $id) . '" data-name="' . e($name) . '"' . $note
+        . ' title="Delete for good"' . ($compact ? ' aria-label="Delete ' . e($name) . '"' : '') . '>'
+        . icon('trash') . ($compact ? '' : 'Delete') . '</button>';
+    return $h;
+}
+
+/**
+ * Layout buttons (Board / List / Table / Cards…), like Notion views: same data, another arrangement.
+ * The choice is kept per page in a cookie (passion_layout_<page>), so the page is drawn in it straight away;
+ * scripts/app.js switches data-layout on the [data-layout-target] element and tells the page.
+ */
+function layout_switcher(string $page, array $layouts, string $current): string
+{
+    $h = '<div class="segmented layout-switch" role="radiogroup" aria-label="Layout" data-layout-switch="' . e($page) . '">';
+    foreach ($layouts as $k => [$label, $ic]) {
+        $h .= '<label title="' . e($label) . ' layout"><input type="radio" name="layout-' . e($page) . '" value="' . e($k) . '"' . ($k === $current ? ' checked' : '') . '><span>' . icon($ic) . '<span class="lay-label">' . e($label) . '</span></span></label>';
+    }
+    return $h . '</div>';
+}
+
+/** The layout this person chose for $page (cookie), or $default. */
+function chosen_layout(string $page, array $layouts, string $default): string
+{
+    $v = (string) ($_COOKIE['passion_layout_' . $page] ?? '');
+    return isset($layouts[$v]) ? $v : $default;
+}
+
 function role_chips(array $codes): string
 {
     $h = '';
@@ -363,6 +406,8 @@ function template_thumb(string $type, string $code): string
         case 'GALLERY:strip': for ($i = 0; $i < 5; $i++) { $g .= $r(-8 + $i * 30, 16, 26, 40, 'm'); } break;
         case 'STEPS:cards': $g = $l(38, 6, 44); for ($i = 0; $i < 4; $i++) { $x = 6 + $i * 28; $g .= $r($x, 16, 24, 40) . $r($x + 4, 20, 7, 7, 'a', 3.5) . $l($x + 4, 32, 15) . $l($x + 4, 38, 12) . $l($x + 4, 43, 14); } $g .= $r(46, 61, 28, 6, 'a'); break;
         case 'STEPS:path': $g = $l(38, 6, 44) . $r(16, 27, 88, 1.5, 'l', 0); for ($i = 0; $i < 4; $i++) { $x = 10 + $i * 28; $g .= $r($x, 20, 14, 14, 'a', 7) . $l($x - 2, 40, 18) . $l($x, 46, 14); } $g .= $r(46, 58, 28, 7, 'a'); break;
+        case 'CALENDAR:month': $g = $l(38, 5, 44); for ($i = 0; $i < 28; $i++) { $g .= $r(18 + ($i % 7) * 12.5, 14 + intdiv($i, 7) * 13, 10.5, 11, in_array($i, [5, 6, 12, 13, 19, 20, 26, 27], true) ? 'm' : ($i === 17 ? 'a' : 'l'), 2); } break;
+        case 'CALENDAR:list': $g = $l(38, 6, 44); for ($i = 0; $i < 4; $i++) { $y = 16 + $i * 13; $g .= $r(16, $y, 12, 10, $i === 1 ? 'a' : 'm', 2) . $l(32, $y + 2, 40) . $l(32, $y + 7, 26); } break;
         case 'STEPS:list': $g = $l(6, 14, 34) . $l(6, 22, 26) . $r(6, 32, 22, 7, 'a'); for ($i = 0; $i < 4; $i++) { $y = 8 + $i * 15; $g .= $r(52, $y, 62, 12) . $r(55, $y + 2.5, 7, 7, 'a', 3.5) . $l(66, $y + 4.5, 40); } break;
         default: $g = $r(6, 6, 108, 60);
     }
@@ -390,6 +435,10 @@ function lrn_map_svg(array $buildings, array $opts = []): string
         $attrs = $static ? '' : " tabindex='0' role='button' aria-label='" . e($b['name']) . ", choose a room inside'";
         $label = e($b['name']);
         $lw = 34 + mb_strlen($b['name']) * 21;
+        if (!empty($opts['pin']) && ($opts['pin']['building'] ?? '') === $b['code'] && (float) ($opts['pin']['x'] ?? 50) < 40) {
+            // the marker sits on the left: put the building's name tag at the right end instead
+            $x = round(($b['x'] + $b['w']) / 100 * $W, 1) - $lw - 28;
+        }
         $svg .= "<g class='bld" . ($hl ? ' is-picked' : '') . ($static ? ' is-static' : '') . "' data-building='{$b['id']}' data-points='" . e($pts) . "'$attrs>"
             . "<title>" . e($b['name'] . ($b['desc'] ? ' · ' . $b['desc'] : '')) . "</title>"
             . "<polygon class='body' points='$pts'/>"
@@ -407,8 +456,11 @@ function lrn_map_svg(array $buildings, array $opts = []): string
                     $room = $r;
                 }
             }
-            $px = round(($b['x'] + ($room ? $room['x'] : 50) / 100 * $b['w']) / 100 * $W, 1);
-            $py = round(($b['y'] + ($room ? $room['y'] : 50) / 100 * $b['h']) / 100 * $H, 1);
+            // where inside the building's box (in %): a room's pin, or the x/y given (the café spot), or the middle
+            $inX = $room ? $room['x'] : (float) ($opts['pin']['x'] ?? 50);
+            $inY = $room ? $room['y'] : (float) ($opts['pin']['y'] ?? 50);
+            $px = round(($b['x'] + $inX / 100 * $b['w']) / 100 * $W, 1);
+            $py = round(($b['y'] + $inY / 100 * $b['h']) / 100 * $H, 1);
             $t = e($opts['pin']['label'] ?? $b['name']);
             $tw = 40 + mb_strlen($opts['pin']['label'] ?? $b['name']) * 21;
             $svg .= "<g class='lrn-marker'><path d='M$px," . ($py + 2) . " c-12,-19 -32,-35 -32,-59 a32,32 0 1 1 64,0 c0,24 -20,40 -32,59z'/>"

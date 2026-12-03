@@ -5,7 +5,7 @@
  */
 
 const SECTION_ANCHORS = ['CAROUSEL' => 'top', 'FEATURED' => 'featured', 'MENU' => 'menu', 'ABOUT' => 'about',
-    'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery', 'STEPS' => 'how-to-order'];
+    'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery', 'STEPS' => 'how-to-order', 'CALENDAR' => 'calendar'];
 
 /** Link for ordering a product: sign in first for guests. */
 function order_link(?int $productId = null): string
@@ -426,7 +426,9 @@ function section_visit(array $s, string $tpl, array $set): void
                         }
                     }
                     $bName = current(array_filter(lrn_map(), fn ($b) => $b['code'] === $bld))['name'] ?? 'La Rose Noire'; ?>
-                    <?= lrn_map_svg(lrn_map(), ['highlight' => $bld, 'static' => true, 'pin' => ['building' => $bld, 'room' => $cafeRoom, 'label' => 'Passion']]) ?>
+                    <?= lrn_map_svg(lrn_map(), ['highlight' => $bld, 'static' => true, 'pin' => ['building' => $bld, 'label' => 'Passion',
+                        // the café is in the upper-left wing of LRN 1 (settings cafe_pin_x / cafe_pin_y: % of the building's box)
+                        'x' => (float) setting('cafe_pin_x', 9), 'y' => (float) setting('cafe_pin_y', 42)]]) ?>
                     <p class="small muted">Passion is in <?= e($bName) ?> inside the La Rose Noire compound. Runners deliver to every room in both buildings.</p>
                 </div>
             </div>
@@ -434,6 +436,113 @@ function section_visit(array $s, string $tpl, array $set): void
         </div>
     </section>
     <?php
+}
+
+// ───────────── calendar ─────────────
+/**
+ * Open days, closed days and half days from Settings → Opening hours (cafe_day()). Month: this month and the
+ * next two, switched with arrows (scripts/home.js). List: only the coming days that differ from the usual.
+ */
+function section_calendar(array $s, string $tpl, array $set): void
+{
+    $h = cafe_hours();
+    $today = today();
+    ?>
+    <section class="hs hs-calendar tpl-<?= e($tpl) ?>" id="calendar">
+        <div class="hs-inner">
+            <?php section_head($s); ?>
+            <p class="cal-usual"><?= icon('clock') ?><span>Usually open <?= e(lcfirst($h['text'])) ?></span></p>
+            <?php if ($tpl === 'list'):
+                $list = [];
+                for ($i = 0; $i < 60 && count($list) < 8; $i++) {
+                    $d = date('Y-m-d', strtotime("$today +$i days"));
+                    $day = cafe_day($d);
+                    if ($day['special']) {
+                        $list[] = [$d, $day];
+                    }
+                } ?>
+                <?php if (!$list): ?>
+                    <p class="cal-none">No changes coming up: we're open our usual days and hours.</p>
+                <?php else: ?>
+                <ul class="cal-list">
+                    <?php foreach ($list as [$d, $day]): $why = $day['note'] ?: $day['reason_label']; ?>
+                    <li class="cal-li is-<?= e(strtolower($day['open'] ? ($day['type'] === 'HALF_DAY' ? 'half' : 'open') : 'closed')) ?>">
+                        <span class="cal-date"><b><?= e(date('j', strtotime($d))) ?></b><small><?= e(date('M', strtotime($d))) ?></small></span>
+                        <span class="cal-what"><strong><?= e(date('l', strtotime($d))) ?> · <?= e(cal_day_label($day)) ?></strong><?php if ($why): ?><small><?= e($why) ?></small><?php endif; ?></span>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+                <?php endif; ?>
+            <?php else: ?>
+            <div class="cal" data-cal>
+                <?php for ($m = 0; $m < 3; $m++):
+                    $first = date('Y-m-01', strtotime(date('Y-m-01', strtotime($today)) . " +$m month"));
+                    $lead = (int) date('N', strtotime($first)) - 1;
+                    $days = (int) date('t', strtotime($first)); ?>
+                <div class="cal-month" data-cal-month="<?= $m ?>"<?= $m ? ' hidden' : '' ?>>
+                    <div class="cal-head">
+                        <button type="button" class="icon-btn" data-cal-go="<?= $m - 1 ?>" aria-label="Previous month"<?= $m === 0 ? ' disabled' : '' ?>><?= icon('chevron-left') ?></button>
+                        <h3><?= e(date('F Y', strtotime($first))) ?></h3>
+                        <button type="button" class="icon-btn" data-cal-go="<?= $m + 1 ?>" aria-label="Next month"<?= $m === 2 ? ' disabled' : '' ?>><?= icon('chevron-right') ?></button>
+                    </div>
+                    <div class="cal-grid" role="grid" aria-label="<?= e(date('F Y', strtotime($first))) ?>">
+                        <?php foreach (['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as $wd): ?><span class="cal-wd" aria-hidden="true"><?= $wd ?></span><?php endforeach; ?>
+                        <?php for ($i = 0; $i < $lead; $i++): ?><span class="cal-pad"></span><?php endfor; ?>
+                        <?php for ($n = 1; $n <= $days; $n++):
+                            $d = date('Y-m-', strtotime($first)) . str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+                            $day = cafe_day($d);
+                            $state = !$day['open'] ? 'closed' : ($day['type'] === 'HALF_DAY' ? 'half' : ($day['special'] ? 'extra' : 'open'));
+                            $why = $day['note'] ?: $day['reason_label'];
+                            $label = cal_day_label($day); ?>
+                        <span class="cal-day is-<?= $state ?><?= $d === $today ? ' is-today' : '' ?><?= $d < $today ? ' is-past' : '' ?>" role="gridcell"
+                              title="<?= e(date('l, F j', strtotime($d)) . ': ' . $label . ($why ? ' (' . $why . ')' : '')) ?>">
+                            <b><?= $n ?></b>
+                            <?php if ($day['special']): ?><small><?= e($day['open'] ? $label : 'Closed') ?></small><?php if ($why): ?><em><?= e($why) ?></em><?php endif; ?><?php endif; ?>
+                        </span>
+                        <?php endfor; ?>
+                    </div>
+                </div>
+                <?php endfor; ?>
+                <div class="cal-legend">
+                    <span><i class="is-open"></i>Open</span><span><i class="is-half"></i>Half day</span><span><i class="is-extra"></i>Open on a day off</span><span><i class="is-closed"></i>Closed</span>
+                </div>
+            </div>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+/** "Open 7:00 AM – 12:00 PM" / "Closed" / "Day off" for a cafe_day(). */
+function cal_day_label(array $day): string
+{
+    if (!$day['open']) {
+        return $day['special'] ? 'Closed' : 'Closed (day off)';
+    }
+    return ($day['type'] === 'HALF_DAY' ? 'Half day, ' : '') . date('g:i A', strtotime($day['from'])) . ' – ' . date('g:i A', strtotime($day['to']));
+}
+
+/** "Open now · until 10:00 PM" or "Closed · opens tomorrow at 7:00 AM", for the top of the public pages. */
+function open_status_pill(): string
+{
+    $h = cafe_hours();
+    if ($h['is_open']) {
+        $text = 'Open now · until ' . date('g:i A', strtotime($h['today_close'])) . ($h['today']['type'] === 'HALF_DAY' ? ' (half day)' : '');
+    } else {
+        $text = 'Closed' . ($h['next_open_text'] ? ' · opens ' . $h['next_open_text'] : '');
+    }
+    return '<a class="open-pill' . ($h['is_open'] ? ' is-open' : '') . '" href="' . e(url('index.php#' . (site_section_visible('CALENDAR') ? 'calendar' : 'visit'))) . '"'
+        . ' title="' . e('Usually ' . $h['text'] . ($h['today_note'] ? '. Today: ' . $h['today_note'] : '')) . '"><i aria-hidden="true"></i>' . e($text) . '</a>';
+}
+
+function site_section_visible(string $type): bool
+{
+    foreach (site_sections() as $s) {
+        if ($s['section_type'] === $type && (int) $s['is_visible']) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // ───────────── reviews ─────────────

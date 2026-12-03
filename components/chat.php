@@ -15,8 +15,8 @@ foreach (rows_where('order_messages', 'order_id', $order['order_id']) as $m) {
     <div class="chat-head">
         <span class="avatar"><?= icon('chat') ?></span>
         <div>
-            <h2><?= $chat_side === 'CUSTOMER' ? 'Chat with Passion' : 'Chat with ' . e($order['customer_first_name']) ?></h2>
-            <p><?= $chat_side === 'CUSTOMER' ? 'Scholars on duty reply here' : 'Everyone on staff sees this thread' ?></p>
+            <h2><?= $chat_side === 'CUSTOMER' ? 'Chat with Passion Staff' : 'Chat with ' . e($order['customer_first_name']) ?></h2>
+            <p><?= $chat_side === 'CUSTOMER' ? 'Real people: the scholars on duty reply here' : 'Everyone on staff sees this thread' ?></p>
         </div>
         <span class="chat-faces" title="<?= e(implode(', ', $__staff)) ?>">
             <?php foreach (array_slice($__staff, 0, 3) as $n): ?><span class="avatar"><?= e(initials($n)) ?></span><?php endforeach; ?>

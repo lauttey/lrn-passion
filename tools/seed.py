@@ -38,6 +38,8 @@ def row(table, **kw):
     pk = T[table].pk_cols
     if len(pk) == 1 and T[table].col(pk[0]).identity and pk[0] not in kw:
         kw = {pk[0]: len(data[table]) + 1, **kw}   # link tables got their own ids (soft-delete rule)
+    if any(c.name == "deleted_at" for c in T[table].cols):
+        kw.setdefault("deleted_at", None)   # archived demo rows stay archived (restorable); nothing is deleted
     r = {k: fmt(v) for k, v in kw.items()}
     data[table].append(r)
     return r

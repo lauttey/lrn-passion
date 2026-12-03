@@ -9,7 +9,10 @@
 $me = current_user();
 $codes = user_role_codes((int) $me['user_id']);
 $page_css = array_merge(['styles/app.css'], $page_css ?? []);
-$body_class = trim('app ' . ($body_class ?? ''));
+// phones: customers get a bottom tab bar (Menu · My orders · Cart) on their own pages
+$tabbar = in_array('CUSTOMER', $codes, true) && in_array($active ?? '', ['customer.order', 'customer.orders', 'customer.pay', 'account'], true)
+    && (($active ?? '') !== 'account' || !array_intersect(['STAFF', 'ADMIN'], $codes));
+$body_class = trim('app ' . ($tabbar ? 'has-tabbar ' : '') . ($body_class ?? ''));
 require ROOT_PATH . '/components/head.php';
 $notes = my_notifications((int) $me['user_id']);
 $unreadNotes = unread_notifications((int) $me['user_id']);
@@ -17,6 +20,10 @@ $counts = [];
 if (in_array('STAFF', $codes, true)) {
     $q = staff_queue((int) $me['user_id']);
     $counts['staff.orders'] = count($q['PLACED']);
+}
+if ($tabbar) {
+    $counts['customer.orders'] = count(array_filter(rows('orders'), fn ($o) => (int) $o['customer_id'] === (int) $me['user_id']
+        && in_array(status_code((int) $o['status_id']), ['PLACED', 'PREPARING', 'READY'], true)));
 }
 $flashes = take_flashes();
 ?>
@@ -42,7 +49,7 @@ $flashes = take_flashes();
                 <details class="dropdown notif" data-notif-last="<?= $lastNote ?>"<?= in_array('CUSTOMER', $codes, true) ? ' data-notif-watch' : '' ?>>
                     <summary class="icon-btn" aria-label="Notifications"><?= icon('bell') ?><?php if ($unreadNotes): ?><span class="count-dot"><?= $unreadNotes > 9 ? '9+' : $unreadNotes ?></span><?php endif; ?></summary>
                     <div class="dropdown-panel notif-panel">
-                        <div class="spread notif-head"><strong>Notifications</strong><?php if ($unreadNotes): ?><button class="link-btn small" data-read-all>Mark all read</button><?php endif; ?></div>
+                        <div class="spread notif-head"><strong>Notifications</strong><button type="button" class="btn btn-sm btn-ghost" data-read-all<?= $unreadNotes ? '' : ' hidden' ?>><?= icon('check') ?>Mark all as read</button></div>
                         <?php if (in_array('CUSTOMER', $codes, true)): ?>
                         <div class="notif-prefs" data-alert-prefs>
                             <label class="check"><input type="checkbox" data-alert-sound><span>Play a sound when an order changes</span></label>

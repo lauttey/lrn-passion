@@ -4,24 +4,35 @@
  * with a "View my schedule" switch that shows only your own week, your grades and training progress.
  *   ?week=2026-11-23   any day in the week to show
  *   ?view=me           my schedule
+ *   ?view=today        only today's shifts and stations
+ * Clicking your own name opens your grade summary (only yours: scripts/grade-summary.js).
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('staff.schedule');
 require ROOT_PATH . '/components/schedule-grid.php';
 
 $monday = week_start(preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['week'] ?? '') ? $_GET['week'] : today());
-$view = ($_GET['view'] ?? '') === 'me' ? 'me' : 'cafe';
+$view = in_array($_GET['view'] ?? '', ['me', 'today'], true) ? $_GET['view'] : 'cafe';
 $sched = schedule_week($monday);
 $uid = (int) $me['user_id'];
 
 $active = 'staff.schedule';
-$page_title = $view === 'me' ? 'My schedule' : 'Café schedule';
-$page_subtitle = e(week_label($monday)) . ($view === 'me' ? ' · your shifts, stations and grades' : ' · who works where each day');
+$page_title = ['me' => 'My schedule', 'today' => 'Today', 'cafe' => 'Café schedule'][$view];
+$page_subtitle = $view === 'today' ? e(fmt_date(today(), 'l, F j')) . ' · your shift and who is on today'
+    : e(week_label($monday)) . ($view === 'me' ? ' · your shifts, stations and grades' : ' · who works where each day · click your name for your grade summary');
+$page_js = ['scripts/grade-summary.js'];
+$page_data = [
+    'me' => ['id' => $uid, 'name' => $me['first_name'] . ' ' . $me['last_name']],
+    'shifts' => array_map(fn ($s) => ['id' => (int) $s['shift_id'], 'name' => $s['shift_name']], sort_by(live_rows('shifts'), 'start_time')),
+    'stations' => array_map(fn ($s) => ['id' => (int) $s['station_id'], 'name' => $s['station_name'], 'color' => $s['color_hex']], sort_by(live_rows('stations'), 'sort_order')),
+];
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <?= schedule_toolbar($monday, $view, url('pages/staff/schedule.php'), true) ?>
 
-<?php if ($view === 'cafe'): ?>
+<?php if ($view === 'today'): ?>
+    <?= today_view($uid, false) ?>
+<?php elseif ($view === 'cafe'): ?>
     <?= schedule_grid($sched, false, $uid) ?>
     <?= station_legend() ?>
 <?php else:
@@ -71,4 +82,13 @@ require ROOT_PATH . '/components/app-start.php';
         </section>
     </div>
 <?php endif; ?>
+<script>
+// your own name opens your grade summary (the server only answers for your own account)
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-staff-summary]");
+  if (!b) return;
+  const P = window.PAGE;
+  window.GradeSummary.open(Number(b.dataset.staffSummary), { name: P.me.name, stations: P.stations, shifts: P.shifts });
+});
+</script>
 <?php require ROOT_PATH . '/components/app-end.php'; ?>

@@ -343,6 +343,27 @@ function at_order_by_number(string $num, ?int $customerId = null): ?array
     return $hits[0] ?? null;
 }
 
+/**
+ * What an order's status means, in plain words, so the AI reports it exactly and never guesses from the order type
+ * (a delivery order is only on its way once its status is "Out for delivery").
+ */
+function at_status_meaning(array $o): string
+{
+    $code = status_code((int) $o['status_id']);
+    $type = $o['order_type'];
+    return match ($code) {
+        'AWAITING_PAYMENT' => 'Waiting for the online payment; the café has not started it yet.',
+        'PLACED' => 'Received and waiting for the café to start it. Not being prepared yet' . ($type === 'DELIVERY' ? ', and not out for delivery.' : '.'),
+        'PREPARING' => 'Being prepared right now. Not ready yet' . ($type === 'DELIVERY' ? ', and not out for delivery yet.' : '.'),
+        'READY' => ['DELIVERY' => 'Out for delivery: a runner is bringing it now.', 'PICKUP' => 'Ready: waiting at the counter to be picked up.',
+            'DINE_IN' => 'Ready: being served at the table.'][$type] ?? 'Ready.',
+        'COMPLETED' => ['DELIVERY' => 'Done: it was delivered.', 'PICKUP' => 'Done: it was picked up.', 'DINE_IN' => 'Done: it was served.'][$type] ?? 'Done.',
+        'RATED' => 'Done, and the customer rated it.',
+        'CANCELLED' => 'Cancelled.' . ($o['cancel_reason'] ? ' Reason: ' . $o['cancel_reason'] : ''),
+        default => status_label($o),
+    };
+}
+
 function at_items(array $items): array
 {
     return array_map(fn ($i) => trim($i['quantity'] . '× ' . $i['product_name'] . ($i['size_name'] ? " ({$i['size_name']})" : '')
@@ -371,6 +392,7 @@ function at_order_details(array $o, bool $staff): array
     $out = [
         'order_number' => $o['order_number'],
         'status' => status_label($o),
+        'status_means' => at_status_meaning($o),
         'type' => type_label($o['order_type']),
         'placed' => at_time($o['placed_at'] ?? $o['created_at']),
         'items' => at_items($f['items'] ?? []),
@@ -553,7 +575,7 @@ function at_my_orders(array $a, array $me): array
     return [
         'ongoing_count' => count($co['ongoing']),
         'orders' => array_map(fn ($o) => [
-            'order_number' => $o['order_number'], 'status' => status_label($o), 'type' => type_label($o['order_type']),
+            'order_number' => $o['order_number'], 'status' => status_label($o), 'status_means' => at_status_meaning($o), 'type' => type_label($o['order_type']),
             'total' => (float) $o['total_amount'], 'placed' => at_time($o['placed_at'] ?? $o['created_at']),
             'items' => at_items($items[$o['order_id']] ?? []),
         ], array_slice($list, 0, $lim)),
@@ -801,7 +823,7 @@ function at_find_account(array $a): array
     return ['accounts' => array_map(fn ($u) => [
         'name' => $u['name'], 'email' => $u['email'],
         'roles' => array_map(fn ($r) => ROLE_LABELS[$r] ?? $r, $u['roles'] ?? []),
-        'status' => !empty($u['archived_at']) ? 'Deleted' : ucfirst(strtolower($u['account_status'])),
+        'status' => is_removed($u) ? 'Deleted' : ucfirst(strtolower($u['account_status'])),
         'last_sign_in' => at_time($u['last_login_at'] ?? null) ?? 'never',
     ], array_slice(array_values($hits), 0, 10)), 'matches' => count($hits)];
 }

@@ -10,12 +10,11 @@ class UserError extends RuntimeException
 {
 }
 
-/** The row in use (archived_at empty) matching $filter, or null. Soft-delete rule: archived rows are never brought
- *  back; adding the same thing again inserts a new row with a new id. */
+/** The row in use (not archived or deleted) matching $filter, or null. */
 function live_find(StoreTx $tx, string $table, array $filter): ?array
 {
     foreach ($tx->where($table, $filter) as $r) {
-        if (empty($r['archived_at'])) {
+        if (!is_removed($r)) {
             return $r;
         }
     }
@@ -107,7 +106,7 @@ function require_password_rules(string $pw): void
 
 function email_taken(string $email, ?int $exceptId = null): bool
 {
-    foreach (live_rows('users') as $u) {   // an archived account's e-mail can be used by a new account (new row)
+    foreach (kept_rows('users') as $u) {   // an archived account keeps its e-mail (it can be restored); a deleted one frees it
         if (strtolower($u['email']) === strtolower($email) && (int) $u['user_id'] !== (int) $exceptId) {
             return true;
         }
@@ -129,6 +128,11 @@ function signup_customer(array $in): array
     $email = clean_email($in['email'] ?? '');
     $pw = (string) ($in['password'] ?? '');
     if (email_taken($email)) {
+        foreach (kept_rows('users') as $u) {
+            if (strtolower($u['email']) === strtolower($email) && is_archived($u)) {
+                fail('That e-mail belongs to an account the café archived. Ask the café to restore it.');
+            }
+        }
         fail('That e-mail already has an account. Sign in instead.');
     }
     $phone = clean_phone($in['contact_number'] ?? '');
@@ -335,7 +339,7 @@ function check_order_details(array $in, float $subtotal): array
                 fail('Delivery inside La Rose Noire is paused right now.');
             }
             $room = room_full((int) ($d['room_id'] ?? 0));
-            if (!$room || !empty($room['archived_at'])) {
+            if (!$room || is_removed($room)) {
                 fail('Choose the building and room inside La Rose Noire.');
             }
             $dept = clean_text($d['department'] ?? '', 100);
@@ -781,7 +785,7 @@ function batch_code(StoreTx $tx, array $product, string $when): string
 function add_batch(array $staff, array $in): array
 {
     $p = row_by('products', 'product_id', (int) ($in['product_id'] ?? 0));
-    if (!$p || !empty($p['archived_at']) || $p['stock_mode'] !== 'BATCHES') {
+    if (!$p || is_removed($p) || $p['stock_mode'] !== 'BATCHES') {
         fail('Choose a product that is stocked in batches.');
     }
     $state = $in['batch_state'] ?? '';
@@ -819,7 +823,7 @@ function bake_batch(array $staff, int $batchId, int $qty): array
 {
     return Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $qty) {
         $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
-        if (!$b || !empty($b['archived_at']) || $b['batch_state'] !== 'FROZEN') {
+        if (!$b || is_removed($b) || $b['batch_state'] !== 'FROZEN') {
             fail('Choose a frozen batch to bake from.');
         }
         if ($b['expires_at'] <= now()) {
@@ -850,7 +854,7 @@ function write_off_batch(array $staff, int $batchId, int $qty, string $type, str
     $reason = clean_text($reason, 255);
     Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $qty, $type, $reason) {
         $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
-        if (!$b || !empty($b['archived_at'])) {
+        if (!$b || is_removed($b)) {
             fail('That batch was not found.');
         }
         if ($qty < 1 || $qty > (int) $b['quantity_on_hand']) {
@@ -873,7 +877,7 @@ function adjust_batch(array $staff, int $batchId, int $newQty, string $reason): 
     }
     Store::transaction(function (StoreTx $tx) use ($staff, $batchId, $newQty, $reason) {
         $b = $tx->find('inventory_batches', ['batch_id' => $batchId]);
-        if (!$b || !empty($b['archived_at'])) {
+        if (!$b || is_removed($b)) {
             fail('That batch was not found.');
         }
         if ($newQty < 0 || $newQty > 5000) {
@@ -888,52 +892,201 @@ function adjust_batch(array $staff, int $batchId, int $newQty, string $reason): 
     });
 }
 
-// ───────────────────────────── generic archive / restore ─────────────────────────────
+// ───────────────────────────── archive, restore, delete ─────────────────────────────
+//
+// Two ways to take something away, and nothing ever leaves the database:
+//   Archive  sets archived_at: hidden everywhere, and an admin can restore it from Manage → Archive.
+//   Delete   sets deleted_at: hidden for good (also from Archive); the row stays as a record.
+// The tables below have both. [primary key, name column, module, what it is, Archive page group]
 
 const ARCHIVABLE = [
-    'categories' => ['category_id', 'category_name', 'Menu'],
-    'products' => ['product_id', 'product_name', 'Menu'],
-    'product_sizes' => ['size_id', 'size_name', 'Menu'],
-    'addon_groups' => ['addon_group_id', 'group_name', 'Menu'],
-    'addons' => ['addon_id', 'addon_name', 'Menu'],
-    'inventory_batches' => ['batch_id', 'batch_code', 'Inventory'],
-    'carousel_slides' => ['slide_id', 'heading', 'Home page'],
-    'featured_items' => ['featured_id', 'product_id', 'Home page'],
-    'site_events' => ['event_id', 'title', 'Home page'],
-    'gallery_photos' => ['photo_id', 'caption', 'Home page'],
-    'stations' => ['station_id', 'station_name', 'Schedule'],
-    'shifts' => ['shift_id', 'shift_name', 'Schedule'],
-    'scholar_batches' => ['batch_id', 'batch_name', 'Users'],
-    'lrn_rooms' => ['room_id', 'room_name', 'Delivery'],
+    'categories' => ['category_id', 'category_name', 'Menu', 'category', 'Menu'],
+    'products' => ['product_id', 'product_name', 'Menu', 'product', 'Menu'],
+    'addon_groups' => ['addon_group_id', 'group_name', 'Menu', 'add-on group', 'Menu'],
+    'users' => ['user_id', 'email', 'Users', 'account', 'Accounts'],
+    'site_sections' => ['section_id', 'section_type', 'Home page', 'home page section', 'Home page'],
+    'carousel_slides' => ['slide_id', 'heading', 'Home page', 'carousel slide', 'Home page'],
+    'site_events' => ['event_id', 'title', 'Home page', 'event', 'Home page'],
+    'gallery_photos' => ['photo_id', 'caption', 'Home page', 'gallery photo', 'Home page'],
+    'inventory_batches' => ['batch_id', 'batch_code', 'Inventory', 'batch', null],   // deleted only, never archived
 ];
 
-function set_archived(string $table, int $id, bool $archive): string
+/** What to call a row in messages: "Butter croissant", "the Gallery section", "Andrea Cruz". */
+function archive_name(string $table, array $r): string
+{
+    [, $nameCol] = ARCHIVABLE[$table];
+    return match ($table) {
+        'users' => full_name($r),
+        'site_sections' => 'the ' . (section_types()[$r['section_type']]['label'] ?? $r['section_type']) . ' section',
+        'carousel_slides' => $r['heading'] ? 'the slide “' . $r['heading'] . '”' : 'a carousel slide',
+        'gallery_photos' => $r['caption'] ? 'the photo “' . $r['caption'] . '”' : 'a gallery photo',
+        default => (string) ($r[$nameCol] ?: '#' . $r[ARCHIVABLE[$table][0]]),
+    };
+}
+
+/** The last active admin can't be archived or deleted, and no one can archive or delete their own account. */
+function guard_account_tx(StoreTx $tx, array $me, int $id): void
+{
+    if ($id === (int) $me['user_id']) {
+        fail('You can\'t archive or delete your own account.');
+    }
+    $admins = 0;
+    foreach ($tx->all('user_roles') as $l) {
+        if ((int) $l['role_id'] === role_id_of('ADMIN') && !is_removed($l) && (int) $l['user_id'] !== $id) {
+            $x = $tx->find('users', ['user_id' => $l['user_id']]);
+            if ($x && $x['account_status'] === 'ACTIVE' && !is_removed($x)) {
+                $admins++;
+            }
+        }
+    }
+    if ($admins < 1) {
+        fail('Passion needs at least one active admin.');
+    }
+}
+
+/**
+ * Archive (true) or restore (false) a row. Archived rows are hidden and listed in Manage → Archive.
+ * Returns the row's name for the message.
+ */
+function set_archived(string $table, int $id, bool $archive, ?array $me = null): string
 {
     $def = ARCHIVABLE[$table] ?? null;
-    if (!$def) {
-        fail('That list can\'t be archived here.');
+    if (!$def || ($archive && $def[4] === null)) {
+        fail('That can\'t be archived. Delete it instead.');
     }
-    [$pk, $nameCol, $module] = $def;
-    if (!$archive) {
-        fail('Deleted items stay deleted. Add it again instead; it gets a new row.');
-    }
-    return Store::transaction(function (StoreTx $tx) use ($table, $id, $archive, $pk, $nameCol, $module) {
+    [$pk, , $module, $what] = $def;
+    return Store::transaction(function (StoreTx $tx) use ($table, $id, $archive, $pk, $module, $what, $me) {
         $r = $tx->find($table, [$pk => $id]);
-        if (!$r) {
-            fail('That item was not found.');
+        if (!$r || is_deleted($r)) {
+            fail("That {$what} was not found.");
         }
-        $name = $r[$nameCol] ?: "#{$id}";
-        if ($table === 'featured_items') {
-            $name = row_by('products', 'product_id', $r['product_id'])['product_name'] ?? $name;
-        }
+        $name = archive_name($table, $r);
         if ($archive === !empty($r['archived_at'])) {
             return $name;
         }
-        $tx->update($table, [$pk => $id], ['archived_at' => $archive ? now() : null]);
-        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', $module, $table, $id, ($archive ? 'Archived ' : 'Restored ') . $name,
-            ['archived_at' => $r['archived_at']], ['archived_at' => $archive ? now() : null]);
+        $changes = ['archived_at' => $archive ? now() : null];
+        if ($archive && $table === 'users') {
+            guard_account_tx($tx, $me ?? [], $id);
+        }
+        if (!$archive) {
+            // restoring: whatever it belongs to has to be in use, and it goes to the end of its list
+            if ($table === 'products') {
+                $cat = $tx->find('categories', ['category_id' => $r['category_id']]);
+                if (!$cat || is_deleted($cat)) {
+                    fail("{$name}'s category was deleted. Edit the product's category after restoring isn't possible, so add the product again instead.");
+                }
+                if (is_removed($cat)) {
+                    fail("{$name} is in the archived category {$cat['category_name']}. Restore the category first.");
+                }
+            }
+            $orderCol = ['categories' => 'display_order', 'site_sections' => 'display_order', 'carousel_slides' => 'display_order',
+                'gallery_photos' => 'display_order', 'addon_groups' => 'sort_order'][$table] ?? null;
+            if ($orderCol) {
+                $changes[$orderCol] = 1 + max(array_merge([0], array_map(fn ($x) => is_removed($x) ? 0 : (int) $x[$orderCol], $tx->all($table))));
+            }
+        }
+        $tx->update($table, [$pk => $id], $changes);
+        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', $module, $table, $id, ($archive ? 'Archived ' : 'Restored ') . $name
+            . ($archive ? ' (it can be restored from Archive)' : ' from Archive'),
+            ['archived_at' => $r['archived_at']], ['archived_at' => $changes['archived_at']]);
+        if ($archive && $table === 'products') {
+            stop_featuring_tx($tx, $id);
+        }
         return $name;
     });
+}
+
+/** Delete a row for good (deleted_at). It can be in use or archived. Returns the row's name. */
+function delete_row(string $table, int $id, ?array $me = null): string
+{
+    $def = ARCHIVABLE[$table] ?? null;
+    if (!$def) {
+        fail('That can\'t be deleted here.');
+    }
+    [$pk, , $module, $what] = $def;
+    return Store::transaction(function (StoreTx $tx) use ($table, $id, $pk, $module, $what, $me) {
+        $r = $tx->find($table, [$pk => $id]);
+        if (!$r || is_deleted($r)) {
+            fail("That {$what} was not found.");
+        }
+        $name = archive_name($table, $r);
+        if ($table === 'users') {
+            guard_account_tx($tx, $me ?? [], $id);
+        }
+        $now = now();
+        $tx->update($table, [$pk => $id], ['deleted_at' => $now]);
+        $extra = '';
+        if ($table === 'products') {
+            stop_featuring_tx($tx, $id);
+        } elseif ($table === 'categories') {
+            // its products can never come back without the category, so they are deleted with it
+            $n = 0;
+            foreach ($tx->where('products', ['category_id' => $id]) as $p) {
+                if (!is_deleted($p)) {
+                    $tx->update('products', ['product_id' => $p['product_id']], ['deleted_at' => $now]);
+                    stop_featuring_tx($tx, (int) $p['product_id']);
+                    $n++;
+                }
+            }
+            $extra = $n ? " and its {$n} product" . ($n === 1 ? '' : 's') : '';
+        } elseif ($table === 'addon_groups') {
+            $tx->update('product_addon_groups', fn ($l) => (int) $l['addon_group_id'] === $id && !is_removed($l), ['archived_at' => $now]);
+            $extra = ' (taken off every product; past orders keep their add-ons)';
+        }
+        audit_tx($tx, 'DELETE', $module, $table, $id, "Deleted {$name}{$extra}", ['deleted_at' => null], ['deleted_at' => $now]);
+        return $name;
+    });
+}
+
+function stop_featuring_tx(StoreTx $tx, int $productId): void
+{
+    foreach ($tx->where('featured_items', ['product_id' => $productId]) as $f) {
+        if (!is_removed($f)) {
+            $tx->update('featured_items', ['featured_id' => $f['featured_id']], ['archived_at' => now()]);
+        }
+    }
+}
+
+/** Everything archived, grouped for Manage → Archive, newest first. */
+function archived_items(): array
+{
+    $who = [];
+    foreach (rows('audit_logs') as $l) {
+        if ($l['action'] === 'ARCHIVE' && $l['table_name']) {
+            $who[$l['table_name'] . ':' . $l['record_id']] = $l;   // the latest archive of each row wins
+        }
+    }
+    $groups = [];
+    foreach (ARCHIVABLE as $table => [$pk, , , $what, $group]) {
+        if ($group === null) {
+            continue;
+        }
+        foreach (rows($table) as $r) {
+            if (empty($r['archived_at']) || is_deleted($r)) {
+                continue;
+            }
+            $log = $who[$table . ':' . $r[$pk]] ?? null;
+            $item = ['table' => $table, 'id' => (int) $r[$pk], 'what' => $what, 'name' => archive_name($table, $r),
+                'archived_at' => $r['archived_at'], 'by' => $log && $log['user_id'] ? user_name((int) $log['user_id']) : null, 'note' => null];
+            if ($table === 'categories') {
+                $n = count(array_filter(rows_where('products', 'category_id', $r[$pk]), fn ($p) => !is_removed($p)));
+                $item['note'] = $n ? "{$n} product" . ($n === 1 ? '' : 's') . ' come back with it' : null;
+            } elseif ($table === 'products') {
+                $cat = row_by('categories', 'category_id', $r['category_id']);
+                $item['note'] = ($cat['category_name'] ?? '') . (is_archived($cat) ? ' (archived too: restore it first)' : '');
+            } elseif ($table === 'users') {
+                $item['note'] = $r['email'];
+            }
+            $groups[$group][] = $item;
+        }
+    }
+    foreach ($groups as &$g) {
+        usort($g, fn ($a, $b) => strcmp($b['archived_at'], $a['archived_at']));
+    }
+    unset($g);
+    $order = ['Menu', 'Accounts', 'Home page'];
+    uksort($groups, fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
+    return $groups;
 }
 
 // ───────────────────────────── menu ─────────────────────────────
@@ -945,9 +1098,9 @@ function save_category(array $in): array
         fail('Name the category.');
     }
     $id = (int) ($in['category_id'] ?? 0);
-    foreach (live_rows('categories') as $c) {   // a deleted category's name can be used again (as a new row)
+    foreach (kept_rows('categories') as $c) {   // a deleted category's name can be used again (as a new row)
         if (strcasecmp($c['category_name'], $name) === 0 && (int) $c['category_id'] !== $id) {
-            fail('There is already a category called ' . $c['category_name'] . '.');
+            fail('There is already a category called ' . $c['category_name'] . (is_archived($c) ? ' in Archive. Restore it there instead.' : '.'));
         }
     }
     $desc = clean_text($in['description'] ?? '', 255) ?: null;
@@ -990,9 +1143,9 @@ function save_addon_group(array $in): array
     if ($name === '') {
         fail('Name the add-on group, for example Milk or Extras.');
     }
-    foreach (live_rows('addon_groups') as $g) {
+    foreach (kept_rows('addon_groups') as $g) {
         if (strcasecmp($g['group_name'], $name) === 0 && (int) $g['addon_group_id'] !== $id) {
-            fail('There is already an add-on group called ' . $g['group_name'] . '. Tick it instead, or use another name.');
+            fail('There is already an add-on group called ' . $g['group_name'] . (is_archived($g) ? ' in Archive. Restore it there, or use another name.' : '. Tick it instead, or use another name.'));
         }
     }
     $type = ($in['selection_type'] ?? '') === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE';
@@ -1032,7 +1185,7 @@ function save_addon_group(array $in): array
         $row = ['group_name' => $name, 'selection_type' => $type, 'is_required' => $required, 'max_selections' => $max];
         if ($id) {
             $old = $tx->find('addon_groups', ['addon_group_id' => $id]);
-            if (!$old || !empty($old['archived_at'])) {
+            if (!$old || is_removed($old)) {
                 fail('That add-on group was not found.');
             }
             $tx->update('addon_groups', ['addon_group_id' => $id], $row);
@@ -1048,7 +1201,7 @@ function save_addon_group(array $in): array
         }
         $current = [];
         foreach ($tx->all('addons') as $a) {
-            if ((int) $a['addon_group_id'] !== $id || !empty($a['archived_at'])) {
+            if ((int) $a['addon_group_id'] !== $id || is_removed($a)) {
                 continue;
             }
             $current[(int) $a['addon_id']] = $a;
@@ -1082,22 +1235,6 @@ function save_addon_group(array $in): array
     });
 }
 
-/** Delete (soft) an add-on group: it leaves every product; past orders keep their add-ons. */
-function archive_addon_group(int $id): string
-{
-    return Store::transaction(function (StoreTx $tx) use ($id) {
-        $g = $tx->find('addon_groups', ['addon_group_id' => $id]);
-        if (!$g || !empty($g['archived_at'])) {
-            fail('That add-on group was not found.');
-        }
-        $now = now();
-        $tx->update('addon_groups', ['addon_group_id' => $id], ['archived_at' => $now]);
-        $tx->update('product_addon_groups', fn ($l) => (int) $l['addon_group_id'] === $id && empty($l['archived_at']), ['archived_at' => $now]);
-        audit_tx($tx, 'ARCHIVE', 'Menu', 'addon_groups', $id, "Deleted the add-on group {$g['group_name']} (taken off every product)");
-        return $g['group_name'];
-    });
-}
-
 function save_product(array $in): array
 {
     $id = (int) ($in['product_id'] ?? 0);
@@ -1107,15 +1244,15 @@ function save_product(array $in): array
     if ($name === '') {
         fail('Name the product.');
     }
-    if (!$cat || !empty($cat['archived_at'])) {
+    if (!$cat || is_removed($cat)) {
         fail('Choose a category.');
     }
     if ($sku === '' || !preg_match('/^[A-Z0-9-]+$/', $sku)) {
         fail('Give the product a code using letters, numbers and dashes, like VIE-BCR.');
     }
-    foreach (live_rows('products') as $p) {
+    foreach (kept_rows('products') as $p) {
         if ($p['sku'] === $sku && (int) $p['product_id'] !== $id) {
-            fail("The code {$sku} is already used by {$p['product_name']}.");
+            fail("The code {$sku} is already used by {$p['product_name']}" . (is_archived($p) ? ' (in Archive).' : '.'));
         }
     }
     $price = round((float) ($in['base_price'] ?? -1), 2);
@@ -1165,7 +1302,7 @@ function save_product(array $in): array
                     $keep[] = (int) $tx->insert('product_sizes', $row)['size_id'];
                 }
             }
-            $tx->update('product_sizes', fn ($s) => (int) $s['product_id'] === $id && !in_array((int) $s['size_id'], $keep, true) && empty($s['archived_at']), ['archived_at' => now()]);
+            $tx->update('product_sizes', fn ($s) => (int) $s['product_id'] === $id && !in_array((int) $s['size_id'], $keep, true) && !is_removed($s), ['archived_at' => now()]);
         }
         if (array_key_exists('addon_group_ids', $in)) {
             foreach ($groupIds as $g) {
@@ -1173,7 +1310,7 @@ function save_product(array $in): array
                     $tx->insert('product_addon_groups', ['product_id' => $id, 'addon_group_id' => $g]);   // a new row, even if it was taken off before
                 }
             }
-            $tx->update('product_addon_groups', fn ($l) => (int) $l['product_id'] === $id && !in_array((int) $l['addon_group_id'], $groupIds, true) && empty($l['archived_at']), ['archived_at' => now()]);
+            $tx->update('product_addon_groups', fn ($l) => (int) $l['product_id'] === $id && !in_array((int) $l['addon_group_id'], $groupIds, true) && !is_removed($l), ['archived_at' => now()]);
         }
         return ['product_id' => $id];
     });
@@ -1202,7 +1339,7 @@ function set_featured(int $productId, bool $on, ?string $tagline = null, ?string
         }
         $f = live_find($tx, 'featured_items', ['product_id' => $productId]);   // featuring it again later adds a new row
         if ($on) {
-            $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('featured_items'))));
+            $max = max(array_merge([0], array_map(fn ($x) => !is_removed($x) ? (int) $x['display_order'] : 0, $tx->all('featured_items'))));
             if ($f) {
                 $changes = [];
                 if ($tagline !== null) {
@@ -1244,7 +1381,7 @@ function save_duty(array $admin, array $in): array
     $stations = [];
     if ($type === 'WORK') {
         $shift = row_by('shifts', 'shift_id', (int) ($in['shift_id'] ?? 0));
-        if (!$shift || !empty($shift['archived_at'])) {
+        if (!$shift || is_removed($shift)) {
             fail('Choose a shift.');
         }
         $live = array_map(fn ($s) => (int) $s['station_id'], live_rows('stations'));
@@ -1278,13 +1415,41 @@ function save_duty(array $admin, array $in): array
     });
 }
 
+/**
+ * Drag and drop on Schedule & grades: move a duty to another day and/or person (same shift, stations and notes).
+ * The target day must be free for that person, and a graded shift stays where it was graded.
+ */
+function move_duty(array $admin, int $assignmentId, int $staffId, string $date): array
+{
+    $a = row_by('duty_assignments', 'assignment_id', $assignmentId);
+    if (!$a || is_removed($a)) {
+        fail('That duty was not found. Reload the page.');
+    }
+    if (row_by('duty_grades', 'assignment_id', $assignmentId)) {
+        fail('This shift already has a grade, so it stays where it is.');
+    }
+    if ((int) $a['staff_id'] === $staffId && $a['duty_date'] === $date) {
+        return ['assignment_id' => $assignmentId];
+    }
+    foreach (rows_where('duty_assignments', 'staff_id', $staffId) as $x) {
+        if ($x['duty_date'] === $date && !is_removed($x)) {
+            fail(user_name($staffId) . ' already has a duty on ' . fmt_date($date, 'D M j') . '. Drop it on a free day.');
+        }
+    }
+    $stations = array_map(fn ($l) => (int) $l['station_id'], array_filter(rows_where('duty_assignment_stations', 'assignment_id', $assignmentId), fn ($l) => !is_removed($l)));
+    $r = save_duty($admin, ['staff_id' => $staffId, 'duty_date' => $date, 'duty_type' => $a['duty_type'], 'shift_id' => $a['shift_id'],
+        'station_ids' => $stations, 'notes' => $a['notes']]);
+    remove_duty($assignmentId, $admin);
+    return $r;
+}
+
 /** Take a day off the schedule (archived, so the history stays). An Automatic day won't put the person back. */
 function remove_duty(int $assignmentId, ?array $admin = null): void
 {
     $admin ??= current_user();
     Store::transaction(function (StoreTx $tx) use ($assignmentId, $admin) {
         $a = $tx->find('duty_assignments', ['assignment_id' => $assignmentId]);
-        if (!$a || !empty($a['archived_at'])) {
+        if (!$a || is_removed($a)) {
             fail('That day was not found on the schedule.');
         }
         if ($tx->find('duty_grades', ['assignment_id' => $assignmentId])) {
@@ -1304,7 +1469,7 @@ function sync_duty_stations(StoreTx $tx, int $aid, array $stations): void
             $tx->insert('duty_assignment_stations', ['assignment_id' => $aid, 'station_id' => $sid]);
         }
     }
-    $tx->update('duty_assignment_stations', fn ($l) => (int) $l['assignment_id'] === $aid && !in_array((int) $l['station_id'], $stations, true) && empty($l['archived_at']), ['archived_at' => now()]);
+    $tx->update('duty_assignment_stations', fn ($l) => (int) $l['assignment_id'] === $aid && !in_array((int) $l['station_id'], $stations, true) && !is_removed($l), ['archived_at' => now()]);
 }
 
 // ── Automatic days ──
@@ -1331,7 +1496,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
     }
     $links = [];
     foreach ($tx->all('duty_assignment_stations') as $l) {
-        if (empty($l['archived_at'])) {
+        if (!is_removed($l)) {
             $links[(int) $l['assignment_id']][] = (int) $l['station_id'];
         }
     }
@@ -1342,7 +1507,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
     $lastAt = function (int $uid, int $station) use ($by, $links, $date): string {
         $best = '';
         foreach ($by[$uid] ?? [] as $d => $a) {
-            if ($d < $date && $d > $best && empty($a['archived_at']) && $a['duty_type'] === 'WORK' && in_array($station, $links[(int) $a['assignment_id']] ?? [], true)) {
+            if ($d < $date && $d > $best && !is_removed($a) && $a['duty_type'] === 'WORK' && in_array($station, $links[(int) $a['assignment_id']] ?? [], true)) {
                 $best = $d;
             }
         }
@@ -1356,12 +1521,12 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
         $cur = $by[$uid][$date] ?? null;
         if ($cur && (!(int) $cur['is_automatic'] || isset($graded[(int) $cur['assignment_id']]) || $cur['duty_type'] === 'LEAVE')) {
             // set by hand (or taken off by an admin), on leave, or graded: leave it, but count who covers what
-            if (empty($cur['archived_at']) && $cur['duty_type'] === 'WORK') {
+            if (!is_removed($cur) && $cur['duty_type'] === 'WORK') {
                 foreach ($links[(int) $cur['assignment_id']] ?? [] as $st) {
                     $count[(int) $cur['shift_id']][$st] = ($count[(int) $cur['shift_id']][$st] ?? 0) + 1;
                 }
                 $summary['kept']++;
-            } elseif (empty($cur['archived_at']) && $cur['duty_type'] === 'LEAVE') {
+            } elseif (!is_removed($cur) && $cur['duty_type'] === 'LEAVE') {
                 $summary['leave']++;
             }
             continue;
@@ -1369,14 +1534,14 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
         $prev = null;
         for ($k = 1; $k <= AUTO_LOOKBACK_DAYS && !$prev; $k++) {
             $p = $by[$uid][date('Y-m-d', strtotime("$date -$k days"))] ?? null;
-            if ($p && empty($p['archived_at']) && $p['duty_type'] === 'WORK' && in_array((int) $p['shift_id'], $liveShifts, true)) {
+            if ($p && !is_removed($p) && $p['duty_type'] === 'WORK' && in_array((int) $p['shift_id'], $liveShifts, true)) {
                 $prev = $p;
             }
         }
         $prevStations = $prev ? array_values(array_intersect($order, $links[(int) $prev['assignment_id']] ?? [])) : [];
         if (!$prev || !$prevStations || !$order) {
             $summary['no_history'][] = $uid;
-            if ($cur && empty($cur['archived_at'])) {
+            if ($cur && !is_removed($cur)) {
                 // an earlier Automatic plan put them here, but there is nothing to continue from any more
                 $tx->update('duty_assignments', ['assignment_id' => $cur['assignment_id']], ['archived_at' => now()]);
             }
@@ -1510,7 +1675,7 @@ function grade_duty(array $admin, int $assignmentId, $grade, string $remarks): v
     $remarks = clean_text($remarks, 500);
     Store::transaction(function (StoreTx $tx) use ($admin, $assignmentId, $grade, $remarks) {
         $a = $tx->find('duty_assignments', ['assignment_id' => $assignmentId]);
-        if (!$a || !empty($a['archived_at'])) {
+        if (!$a || is_removed($a)) {
             fail('That shift was not found.');
         }
         if ($a['duty_type'] !== 'WORK') {
@@ -1587,8 +1752,14 @@ function add_section(array $admin, string $type, string $template): array
         $template = array_key_first($types[$type]['templates']);
     }
     return Store::transaction(function (StoreTx $tx) use ($admin, $type, $template, $types) {
-        $s = live_find($tx, 'site_sections', ['section_type' => $type]);
-        $max = max(array_merge([0], array_map(fn ($x) => empty($x['archived_at']) ? (int) $x['display_order'] : 0, $tx->all('site_sections'))));
+        $s = null;
+        foreach ($tx->where('site_sections', ['section_type' => $type]) as $x) {
+            $s = is_deleted($x) ? $s : $x;
+        }
+        $max = max(array_merge([0], array_map(fn ($x) => !is_removed($x) ? (int) $x['display_order'] : 0, $tx->all('site_sections'))));
+        if ($s && is_archived($s)) {
+            fail("A {$types[$type]['label']} section is in Archive. Restore it from Manage → Archive to bring it back with its content.");
+        }
         if ($s) {
             fail("The page already has a {$types[$type]['label']} section. Each type can be added once.");
         }
@@ -1608,7 +1779,7 @@ function update_section(array $admin, int $id, array $in): void
     $types = section_types();
     Store::transaction(function (StoreTx $tx) use ($admin, $id, $in, $types) {
         $s = $tx->find('site_sections', ['section_id' => $id]);
-        if (!$s || !empty($s['archived_at'])) {
+        if (!$s || is_removed($s)) {
             fail('That section was not found.');
         }
         $t = $types[$s['section_type']];
@@ -1644,21 +1815,6 @@ function update_section(array $admin, int $id, array $in): void
         $what = isset($changes['template_code']) && $changes['template_code'] !== $s['template_code'] ? ' to the ' . $t['templates'][$changes['template_code']]['label'] . ' design'
             : (array_key_exists('is_visible', $changes) && (int) $changes['is_visible'] !== (int) $s['is_visible'] ? ($changes['is_visible'] ? ' (shown)' : ' (hidden)') : '');
         audit_tx($tx, 'UPDATE', 'Home page', 'site_sections', $id, "Changed the {$t['label']} section{$what}", $o, $n);
-    });
-}
-
-function remove_section(int $id): string
-{
-    $types = section_types();
-    return Store::transaction(function (StoreTx $tx) use ($id, $types) {
-        $s = $tx->find('site_sections', ['section_id' => $id]);
-        if (!$s || !empty($s['archived_at'])) {
-            fail('That section was not found.');
-        }
-        $tx->update('site_sections', ['section_id' => $id], ['archived_at' => now()]);
-        $label = $types[$s['section_type']]['label'];
-        audit_tx($tx, 'ARCHIVE', 'Home page', 'site_sections', $id, "Removed the {$label} section from the home page (archived)");
-        return $label;
     });
 }
 
@@ -1716,7 +1872,7 @@ function save_slide(array $in): array
             $max = max(array_merge([0], array_map(fn ($s) => (int) $s['display_order'], $tx->all('carousel_slides'))));
             $id = (int) $tx->insert('carousel_slides', $fields + ['display_order' => $max + 1, 'created_at' => now()])['slide_id'];
         }
-        $tx->update('carousel_slide_buttons', fn ($b) => (int) $b['slide_id'] === $id && empty($b['archived_at']), ['archived_at' => now()]);
+        $tx->update('carousel_slide_buttons', fn ($b) => (int) $b['slide_id'] === $id && !is_removed($b), ['archived_at' => now()]);
         foreach ($buttons as $i => $b) {
             $tx->insert('carousel_slide_buttons', $b + ['slide_id' => $id, 'sort_order' => $i + 1]);
         }
@@ -1922,15 +2078,15 @@ function save_user(array $admin, array $in): array
                 $tx->update('user_roles', ['user_role_id' => $link['user_role_id']], ['archived_at' => $now]);
             }
         }
-        $activeRoles = array_filter($tx->where('user_roles', ['user_id' => $id]), fn ($l) => empty($l['archived_at']));
+        $activeRoles = array_filter($tx->where('user_roles', ['user_id' => $id]), fn ($l) => !is_removed($l));
         if (!$activeRoles) {
             fail('An account needs at least one role.');
         }
         $admins = 0;
         foreach ($tx->all('user_roles') as $l) {
-            if ((int) $l['role_id'] === role_id_of('ADMIN') && empty($l['archived_at'])) {
+            if ((int) $l['role_id'] === role_id_of('ADMIN') && !is_removed($l)) {
                 $u = $tx->find('users', ['user_id' => $l['user_id']]);
-                if ($u && $u['account_status'] === 'ACTIVE' && empty($u['archived_at'])) {
+                if ($u && $u['account_status'] === 'ACTIVE' && !is_removed($u)) {
                     $admins++;
                 }
             }
@@ -1949,40 +2105,6 @@ function save_user(array $admin, array $in): array
         $roleText = implode(' + ', array_map(fn ($c) => ROLE_LABELS[$c], $want)) ?: 'Customer only';
         audit_tx($tx, $o === null ? 'CREATE' : 'UPDATE', 'Users', 'users', $id, ($o === null ? 'Created the account of ' : 'Edited the account of ') . "{$first} {$last} ({$roleText})", $o, $n);
         return ['user_id' => $id];
-    });
-}
-
-function set_user_archived(array $admin, int $id, bool $archive): string
-{
-    if ($id === (int) $admin['user_id']) {
-        fail('You can\'t delete your own account.');
-    }
-    if (!$archive) {
-        fail('Deleted accounts stay deleted. Create the account again instead.');
-    }
-    return Store::transaction(function (StoreTx $tx) use ($id, $archive) {
-        $u = $tx->find('users', ['user_id' => $id]);
-        if (!$u) {
-            fail('That account was not found.');
-        }
-        $tx->update('users', ['user_id' => $id], ['archived_at' => $archive ? now() : null]);
-        if ($archive) {
-            $admins = 0;
-            foreach ($tx->all('user_roles') as $l) {
-                if ((int) $l['role_id'] === role_id_of('ADMIN') && empty($l['archived_at'])) {
-                    $x = $tx->find('users', ['user_id' => $l['user_id']]);
-                    if ($x && $x['account_status'] === 'ACTIVE' && empty($x['archived_at'])) {
-                        $admins++;
-                    }
-                }
-            }
-            if ($admins < 1) {
-                fail('Passion needs at least one active admin.');
-            }
-        }
-        audit_tx($tx, $archive ? 'ARCHIVE' : 'RESTORE', 'Users', 'users', $id, 'Deleted the account of ' . full_name($u),
-            ['archived_at' => $u['archived_at']], ['archived_at' => $archive ? now() : null]);
-        return full_name($u);
     });
 }
 
@@ -2174,7 +2296,7 @@ function set_favorite(array $me, int $productId, bool $on): array
 {
     Store::transaction(function (StoreTx $tx) use ($me, $productId, $on) {
         $p = $tx->find('products', ['product_id' => $productId]);
-        if (!$p || !empty($p['archived_at'])) {
+        if (!$p || is_removed($p)) {
             fail('That product is no longer on the menu.');
         }
         $row = live_find($tx, 'customer_favorites', ['user_id' => (int) $me['user_id'], 'product_id' => $productId]);

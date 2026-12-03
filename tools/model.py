@@ -60,6 +60,21 @@ def ARCHIVED(desc="When the row was archived (NULL = in use). Nothing is ever de
     return Col("archived_at", "DATETIME2(0)", null=True, desc=desc)
 
 
+# Tables an admin can both archive (restorable from Manage → Archive) and delete (hidden for good, kept as a record).
+ARCHIVE_AND_DELETE = ("users", "categories", "products", "addon_groups", "site_sections", "carousel_slides",
+                      "site_events", "gallery_photos", "inventory_batches")
+
+
+def ARCHIVED_RESTORABLE():
+    return Col("archived_at", "DATETIME2(0)", null=True,
+               desc="When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive")
+
+
+def DELETED():
+    return Col("deleted_at", "DATETIME2(0)", null=True,
+               desc="When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record")
+
+
 def enum(*values):
     return list(values)
 
@@ -96,7 +111,7 @@ add(Table("users", "access",
         Col("created_by", "INT", null=True, fk=("users", "user_id"),
             desc="Admin who created the account (NULL = the person signed up themselves)"),
         Col("last_login_at", "DATETIME2(0)", null=True, desc="Last successful sign-in"),
-        CREATED(), UPDATED(), ARCHIVED(),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("roles", "access",
@@ -240,7 +255,7 @@ add(Table("categories", "catalog",
         Col("category_name", "NVARCHAR(60)", unique=True, desc="Category name"),
         Col("description", "NVARCHAR(255)", null=True, desc="Short description"),
         Col("display_order", "INT", default="0", desc="Order on the menu"),
-        ARCHIVED(),
+        ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("products", "catalog",
@@ -264,7 +279,7 @@ add(Table("products", "catalog",
         Col("is_available", "BIT", default="1",
             desc="Manual switch: 0 = off the menu today even if there is stock"),
         Col("display_order", "INT", default="0", desc="Order inside its category"),
-        CREATED(), UPDATED(), ARCHIVED(),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ],
     checks=[("price", "base_price >= 0")]))
 
@@ -291,7 +306,7 @@ add(Table("addon_groups", "catalog",
         Col("is_required", "BIT", default="0", desc="Customer must choose an option"),
         Col("max_selections", "TINYINT", null=True, desc="Most options allowed for MULTIPLE groups"),
         Col("sort_order", "INT", default="0", desc="Order shown"),
-        ARCHIVED(),
+        ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("addons", "catalog",
@@ -346,7 +361,7 @@ add(Table("inventory_batches", "inventory",
         Col("expires_at", "DATETIME2(0)", desc="Sell or use by; expired pieces can't be sold"),
         Col("notes", "NVARCHAR(255)", null=True, desc="Notes"),
         Col("created_by", "INT", null=True, fk=("users", "user_id"), desc="Who logged the batch"),
-        CREATED(), ARCHIVED("When a batch logged by mistake was archived (NULL = real batch)"),
+        CREATED(), ARCHIVED("Not used for batches: a batch is deleted, not archived"), DELETED(),
     ],
     checks=[("made", "quantity_made > 0"), ("hand", "quantity_on_hand >= 0")],
     indexes=[(("product_id", "batch_state", "expires_at"), None, False)]))
@@ -581,7 +596,7 @@ add(Table("site_sections", "website",
     [
         ID("section_id"),
         Col("section_type", "NVARCHAR(15)", unique=True,
-            check=enum("CAROUSEL", "FEATURED", "MENU", "ABOUT", "EVENTS", "VISIT", "REVIEWS", "GALLERY", "STEPS"),
+            check=enum("CAROUSEL", "FEATURED", "MENU", "ABOUT", "EVENTS", "VISIT", "REVIEWS", "GALLERY", "STEPS", "CALENDAR"),
             desc="Kind of section (one of each)"),
         Col("template_code", "NVARCHAR(30)", desc="Chosen design, e.g. grid-4, split-left"),
         Col("heading", "NVARCHAR(120)", null=True, desc="Section heading"),
@@ -592,7 +607,7 @@ add(Table("site_sections", "website",
         Col("display_order", "INT", default="0", desc="Position on the page"),
         Col("is_visible", "BIT", default="1", desc="0 = hidden but kept"),
         Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who last changed it"),
-        CREATED(), UPDATED(), ARCHIVED(),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("carousel_slides", "website",
@@ -614,7 +629,7 @@ add(Table("carousel_slides", "website",
         Col("duration_seconds", "TINYINT", default="6", desc="Seconds before the next slide"),
         Col("display_order", "INT", default="0", desc="Order in the carousel"),
         Col("is_visible", "BIT", default="1", desc="0 = hidden but kept"),
-        CREATED(), UPDATED(), ARCHIVED(),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("carousel_slide_buttons", "website",
@@ -654,7 +669,7 @@ add(Table("site_events", "website",
         Col("button_label", "NVARCHAR(40)", null=True, desc="Optional button text"),
         Col("button_link", "NVARCHAR(255)", null=True, desc="Optional button link"),
         Col("is_visible", "BIT", default="1", desc="0 = hidden but kept"),
-        CREATED(), UPDATED(), ARCHIVED(),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("gallery_photos", "website",
@@ -664,7 +679,7 @@ add(Table("gallery_photos", "website",
         Col("image_path", "NVARCHAR(255)", desc="Photo file"),
         Col("caption", "NVARCHAR(150)", null=True, desc="Caption"),
         Col("display_order", "INT", default="0", desc="Order shown"),
-        CREATED(), ARCHIVED(),
+        CREATED(), ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 # ───────────────────────────── System & audit ─────────────────────────────
@@ -686,7 +701,7 @@ add(Table("audit_logs", "system",
         ID("audit_id", big=True),
         Col("user_id", "INT", null=True, fk=("users", "user_id"), desc="Who did it (NULL = system or failed sign-in)"),
         Col("action", "NVARCHAR(20)",
-            check=enum("CREATE", "UPDATE", "ARCHIVE", "RESTORE", "LOGIN", "LOGOUT", "LOGIN_FAILED",
+            check=enum("CREATE", "UPDATE", "ARCHIVE", "RESTORE", "DELETE", "LOGIN", "LOGOUT", "LOGIN_FAILED",
                        "STATUS_CHANGE", "PAYMENT", "GRADE"),
             desc="Kind of action"),
         Col("module", "NVARCHAR(50)", desc="Area of the system, e.g. Menu"),

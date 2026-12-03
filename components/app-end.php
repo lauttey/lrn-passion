@@ -49,6 +49,19 @@ $codes = user_role_codes((int) $me['user_id']);
         </div>
     </nav>
 </div>
+<?php if (!empty($tabbar)):
+    $tab = fn (string $key) => ($active ?? '') === $key ? ' is-active" aria-current="page' : ''; ?>
+<nav class="tabbar" aria-label="Shortcuts">
+    <a class="tab<?= $tab('customer.order') ?>" href="<?= e(page_url('customer.order')) ?>"><?= icon('menu-book') ?><span>Menu</span></a>
+    <a class="tab<?= $tab('customer.orders') ?>" href="<?= e(page_url('customer.orders')) ?>"><?= icon('receipt') ?><span>My orders</span>
+        <?php if (!empty($counts['customer.orders'])): ?><span class="tab-dot" title="<?= (int) $counts['customer.orders'] ?> on the way"><?= (int) $counts['customer.orders'] ?></span><?php endif; ?></a>
+    <?php if (!empty($show_cart)): ?>
+    <button type="button" class="tab" data-cart-open><?= icon('cart') ?><span>Cart</span><span class="tab-dot" data-cart-badge hidden>0</span></button>
+    <?php else: ?>
+    <a class="tab" href="<?= e(page_url('customer.order') . '#cart') ?>"><?= icon('cart') ?><span>Cart</span><span class="tab-dot" data-cart-badge hidden>0</span></a>
+    <?php endif; ?>
+</nav>
+<?php endif; ?>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <?php require ROOT_PATH . '/components/assistant.php'; ?>
 <script>window.FLASHES = <?= json_encode($flashes ?? [], JSON_UNESCAPED_UNICODE) ?>;</script>

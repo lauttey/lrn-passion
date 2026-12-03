@@ -34,6 +34,12 @@ function asset(string $path): string
     return url($path) . '?v=' . $v;
 }
 
+/** "Home page" → "home-page" (for ids and anchors). */
+function slug(string $s): string
+{
+    return trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($s)), '-');
+}
+
 function e($value): string
 {
     return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
@@ -225,10 +231,26 @@ function rows_where(string $table, string $column, $value): array
     return array_values(array_filter(Store::all($table), fn ($r) => (string) $r[$column] === (string) $value));
 }
 
-/** Rows that are in use (not archived). Nothing is deleted, so most lists show live rows only. */
+/**
+ * Archive and delete. Nothing is ever removed from the database:
+ *   - archived (archived_at set): hidden, and an admin can restore it from Manage → Archive;
+ *   - deleted (deleted_at set): hidden for good; it stays in the database as a record only.
+ * Rows of tables without deleted_at (history rows such as a role taken away) only use archived_at.
+ */
+function is_removed(?array $row): bool
+{
+    return $row !== null && (!empty($row['archived_at']) || !empty($row['deleted_at']));
+}
+
+function is_deleted(?array $row): bool
+{
+    return $row !== null && !empty($row['deleted_at']);
+}
+
+/** Rows that are in use (neither archived nor deleted). Most lists show live rows only. */
 function live(array $rows): array
 {
-    return array_values(array_filter($rows, fn ($r) => empty($r['archived_at'])));
+    return array_values(array_filter($rows, fn ($r) => !is_removed($r)));
 }
 
 function live_rows(string $table): array
@@ -236,9 +258,15 @@ function live_rows(string $table): array
     return live(rows($table));
 }
 
+/** Rows that still exist for the people using the app: in use or archived (not deleted). Names stay taken by these. */
+function kept_rows(string $table): array
+{
+    return array_values(array_filter(rows($table), fn ($r) => !is_deleted($r)));
+}
+
 function is_archived(?array $row): bool
 {
-    return $row !== null && !empty($row['archived_at']);
+    return $row !== null && !empty($row['archived_at']) && empty($row['deleted_at']);
 }
 
 function setting(string $key, $default = null)

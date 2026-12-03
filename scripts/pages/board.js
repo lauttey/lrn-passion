@@ -68,10 +68,12 @@
       applyFilters();
       const ids = placedIds();
       if (!quiet) {
+        const fresh = [];
         ids.forEach((s) => {
           const [id, number, type] = s.split(":");
-          if (!knownPlaced.has(id)) App.toast("New order " + number + " · " + type);
+          if (!knownPlaced.has(id)) { App.toast("New order " + number + " · " + type); fresh.push({ id, number, type }); }
         });
+        if (fresh.length) signal(fresh);
       }
       knownPlaced = new Set(ids.map((s) => s.split(":")[0]));
       const nav = document.querySelector(".navlink[href*='staff/orders'] .navcount");
@@ -89,6 +91,75 @@
       if (!quiet) App.fail(e);
     }
   }
+
+  // ---------- new-order signal: a chime, a flashing tab title, a desktop notification, a glowing ticket ----------
+  const SOUND_KEY = "passion.board.sound";
+  let soundOn = true;
+  try { soundOn = localStorage.getItem(SOUND_KEY) !== "0"; } catch (e) { /* storage off */ }
+  const soundBtn = document.querySelector("[data-sound-toggle]");
+  const syncSoundBtn = () => {
+    if (!soundBtn) return;
+    soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    soundBtn.classList.toggle("is-off", !soundOn);
+    soundBtn.querySelector("span").textContent = soundOn ? "Sound on" : "Sound off";
+  };
+  let audio = null;
+  const chime = () => {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+      [[880, 0], [1175, 0.16], [1568, 0.32]].forEach(([f, t]) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, audio.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.35, audio.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.45);
+        o.connect(g).connect(audio.destination);
+        o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.5);
+      });
+    } catch (e) { /* no sound on this browser */ }
+  };
+  if (soundBtn) soundBtn.addEventListener("click", () => {
+    soundOn = !soundOn;
+    try { localStorage.setItem(SOUND_KEY, soundOn ? "1" : "0"); } catch (e) { /* storage off */ }
+    syncSoundBtn();
+    if (soundOn) {
+      chime();   // a click unlocks sound in the browser, and lets staff hear it
+      if (window.Notification && Notification.permission === "default") Notification.requestPermission();
+    }
+  });
+  syncSoundBtn();
+  // browsers only play sound after the page was clicked once: unlock it on the first click anywhere
+  document.addEventListener("pointerdown", () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* none */ } }, { once: true });
+  const baseTitle = document.title;
+  let flashTimer = null, unseen = 0;
+  const flashTitle = (n) => {
+    unseen += n;
+    clearInterval(flashTimer);
+    let on = false;
+    flashTimer = setInterval(() => { on = !on; document.title = on ? "(" + unseen + ") New order!" : baseTitle; }, 1000);
+  };
+  const stopFlash = () => { clearInterval(flashTimer); flashTimer = null; unseen = 0; document.title = baseTitle; };
+  window.addEventListener("focus", stopFlash);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(stopFlash, 1500); });
+  function signal(fresh) {
+    chime();
+    if (document.hidden || !document.hasFocus()) flashTitle(fresh.length);
+    if (soundOn && window.Notification && Notification.permission === "granted" && document.hidden) {
+      try { new Notification("New order " + fresh[0].number, { body: fresh.length > 1 ? fresh.length + " new orders are waiting." : fresh[0].type + " · open the board to start it.", tag: "passion-new-order" }); } catch (e) { /* not allowed */ }
+    }
+    fresh.forEach((f) => { const c = wrap.querySelector(".tcard[data-open='" + f.id + "']"); if (c) c.classList.add("is-new"); });
+  }
+
+  // ---------- layouts (Board / List / Table / Tiles): the server draws the chosen one ----------
+  document.addEventListener("app:layout", async (e) => {
+    if (e.detail.page !== "staff-orders") return;
+    wrap.classList.add("is-loading");
+    try { await refreshBoard(true); } finally { wrap.classList.remove("is-loading"); }
+  });
+  // the waiting time on each ticket keeps counting: redraw quietly every minute
+  setInterval(() => { if (!busy && !document.hidden) refreshBoard(true); }, 60000);
 
   let timer = null;
   async function poll() {

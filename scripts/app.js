@@ -58,7 +58,32 @@
   }
 
   /** POST JSON to an API endpoint. Resolves with the JSON body, rejects with a readable Error. */
+  // ---------- loading state: the button that started a request shows a spinner until it answers (App.spin) ----------
+  // A click (or a dialog's submit button) in the last half second "owns" the next request. Background polls
+  // have no recent click, so they never touch a button.
+  let lastPress = null;
+  const remember = (el) => { if (el) lastPress = { el, at: Date.now() }; };
+  document.addEventListener("click", (e) => remember(e.target.closest("button, .btn, [role=button]")), true);
+  document.addEventListener("submit", (e) => remember(e.submitter || (e.target.querySelector && e.target.querySelector("[type=submit]"))), true);
+  App.spin = (el, on) => {
+    if (!el) return;
+    if (on) {
+      if (el.classList.contains("is-busy")) return;
+      el.dataset.wasDisabled = el.disabled ? "1" : "";
+      el.classList.add("is-busy");
+      el.setAttribute("aria-busy", "true");
+      if ("disabled" in el) el.disabled = true;
+    } else {
+      el.classList.remove("is-busy");
+      el.removeAttribute("aria-busy");
+      if ("disabled" in el) el.disabled = el.dataset.wasDisabled === "1";
+    }
+  };
   App.api = async (path, body) => {
+    const press = lastPress && Date.now() - lastPress.at < 600 && lastPress.el.isConnected && !lastPress.el.classList.contains("is-busy") ? lastPress.el : null;
+    lastPress = null;
+    // only show the spinner when the answer is slow, so quick actions don't flicker
+    const slow = press ? setTimeout(() => App.spin(press, true), 180) : 0;
     let res;
     try {
       res = await fetch(App.url(path), {
@@ -66,8 +91,14 @@
         headers: { "Content-Type": "application/json", "X-CSRF-Token": window.APP.csrf, Accept: "application/json" },
         body: JSON.stringify(body || {}),
       });
-    } catch (e) { throw new Error("Can't reach the server. Check that XAMPP's Apache is running."); }
-    return handle(res);
+      return await handle(res);
+    } catch (e) {
+      if (!res) throw new Error("Can't reach the server. Check that XAMPP's Apache is running.");
+      throw e;
+    } finally {
+      clearTimeout(slow);
+      if (press) App.spin(press, false);
+    }
   };
 
   /** Upload one file (kind: image | video). Resolves with { path }. */
@@ -82,6 +113,37 @@
     } catch (e) { throw new Error("Can't reach the server. Check that XAMPP's Apache is running."); }
     return handle(res);
   };
+
+  // ---------- page changes: a thin bar along the top while the next page loads; Sign in / Save buttons spin ----------
+  const navbar = document.createElement("div");
+  navbar.className = "navprogress";
+  navbar.setAttribute("aria-hidden", "true");
+  document.body.appendChild(navbar);
+  const leaving = () => { navbar.classList.remove("is-on"); void navbar.offsetWidth; navbar.classList.add("is-on"); };
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.target && a.target !== "_self" || a.hasAttribute("download") || a.dataset.export !== undefined) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || /\/api\//.test(u.pathname) || (u.pathname === location.pathname && u.search === location.search && u.hash)) return;
+    leaving();
+  });
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    if (e.defaultPrevented || f.method === "dialog" || f.hasAttribute("data-no-busy")) return;
+    // let any page script cancel the submit first, then mark it
+    setTimeout(() => {
+      if (e.defaultPrevented) return;
+      leaving();
+      App.spin(e.submitter || f.querySelector("[type=submit]"), true);
+    }, 0);
+  });
+  // Back/forward from the cache: clear any spinner left from leaving
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    navbar.classList.remove("is-on");
+    document.querySelectorAll(".is-busy").forEach((b) => App.spin(b, false));
+  });
 
   // ---------- toasts ----------
   App.toast = (message, type) => {
@@ -100,6 +162,89 @@
   App.reloadWith = (message) => { App.flash(message); location.reload(); };
   App.goWith = (url, message) => { App.flash(message); location.href = url; };
   App.fail = (err) => App.toast(err && err.message ? err.message : String(err), "error");
+
+  // ---------- drag to reorder (mouse, pen and touch) ----------
+  // App.sortable(list, { item: ".row", handle: "[data-drag]", onEnd: (items) => {} }): drag an item by its handle;
+  // the others make room as it moves. onEnd gets the items in their new order (only when the order changed).
+  App.sortable = (list, opts) => {
+    list.addEventListener("pointerdown", (e) => {
+      const handle = e.target.closest(opts.handle);
+      if (!handle || e.button > 0) return;
+      const item = handle.closest(opts.item);
+      if (!item || item.parentElement !== list) return;
+      e.preventDefault();
+      const before = [...list.children].indexOf(item);
+      item.classList.add("is-dragging");
+      list.classList.add("is-sorting");
+      const move = (ev) => {
+        const siblings = [...list.querySelectorAll(":scope > " + opts.item)].filter((x) => x !== item);
+        let target = null;
+        for (const s of siblings) {
+          const r = s.getBoundingClientRect();
+          if (ev.clientY < r.top + r.height / 2) { target = s; break; }
+        }
+        if (target !== item.nextElementSibling || (!target && list.lastElementChild !== item)) {
+          if (target) list.insertBefore(item, target); else list.appendChild(item);
+        }
+        // keep the dragged item in view near the edges
+        if (ev.clientY < 70) window.scrollBy(0, -12); else if (ev.clientY > innerHeight - 70) window.scrollBy(0, 12);
+      };
+      // listen on the document: moving the item in the page would drop a pointer capture on the handle
+      const end = () => {
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", end);
+        document.removeEventListener("pointercancel", end);
+        item.classList.remove("is-dragging");
+        list.classList.remove("is-sorting");
+        if ([...list.children].indexOf(item) !== before && opts.onEnd) opts.onEnd([...list.querySelectorAll(":scope > " + opts.item)]);
+      };
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", end);
+      document.addEventListener("pointercancel", end);
+    });
+  };
+
+  // ---------- layout switcher (Board / List / Table / Cards), like Notion views ----------
+  // <div data-layout-switch="page"> radios; the page's [data-layout-target="page"] gets data-layout="…".
+  // The choice is saved in a cookie so the server draws the page in it next time. Pages can listen for
+  // "app:layout" (detail: { page, layout }) to redraw themselves.
+  document.addEventListener("change", (e) => {
+    const r = e.target.closest("[data-layout-switch] input[type=radio]");
+    if (!r) return;
+    const page = r.closest("[data-layout-switch]").dataset.layoutSwitch;
+    document.cookie = "passion_layout_" + page + "=" + encodeURIComponent(r.value) + ";path=/;max-age=31536000;SameSite=Lax";
+    document.querySelectorAll("[data-layout-target='" + page + "']").forEach((t) => { t.dataset.layout = r.value; });
+    document.dispatchEvent(new CustomEvent("app:layout", { detail: { page, layout: r.value } }));
+  });
+
+  // ---------- Archive and Delete (api/archive.php) ----------
+  // Buttons: data-archive-row="table:id" / data-delete-row="table:id" / data-restore-row="table:id", with data-name
+  // (what to call it) and optional data-note (an extra line for the confirm box). Archive hides it and it can be
+  // restored from Manage → Archive; Delete hides it for good (the database keeps it as a record).
+  // A page can handle the result itself: listen for "app:removed" on the button and call event.preventDefault().
+  App.removeRow = async (btn, mode) => {
+    const [table, id] = (btn.dataset[mode + "Row"] || "").split(":");
+    const name = btn.dataset.name || "this";
+    const note = btn.dataset.note ? " " + btn.dataset.note : "";
+    const ask = {
+      archive: { title: "Archive " + name + "?", text: "It's hidden everywhere until an admin restores it from Manage → Archive." + note, confirm: "Archive" },
+      delete: { title: "Are you sure you want to delete " + name + "?", text: "It's gone for good: it can't be restored from the app. The database keeps it as a record." + note, confirm: "Delete", danger: true },
+      restore: null,
+    }[mode];
+    if (ask && !(await App.confirm(ask))) return;
+    try {
+      const r = await App.api("api/archive.php", { action: mode, table, id: Number(id) });
+      const done = { archive: "Archived", delete: "Deleted", restore: "Restored" }[mode] + " " + (r.name || name) + ".";
+      const ev = new CustomEvent("app:removed", { bubbles: true, cancelable: true, detail: { mode, table, id: Number(id), message: done } });
+      if (btn.dispatchEvent(ev)) App.reloadWith(done);
+    } catch (ex) { App.fail(ex); }
+  };
+  document.addEventListener("click", (e) => {
+    for (const mode of ["archive", "delete", "restore"]) {
+      const b = e.target.closest("[data-" + mode + "-row]");
+      if (b) { e.preventDefault(); App.removeRow(b, mode); return; }
+    }
+  });
 
   // ---------- input checks (the server applies the same rules: includes/actions.php clean_name / clean_email / clean_phone) ----------
   // Mark a field with data-check="name|email|mobile|phone|scholar|address" (and data-label="first name" for messages).
@@ -211,10 +356,11 @@
     };
   });
 
+  /** Run fn while btn shows a spinner (and can't be pressed twice). */
   App.busy = async (btn, fn) => {
-    if (btn) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.innerHTML = "Working…"; }
+    App.spin(btn, true);
     try { return await fn(); }
-    finally { if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btn.dataset.label; } }
+    finally { if (btn && btn.isConnected) App.spin(btn, false); }
   };
 
   /** Read a form into an object; checkboxes with the same name become arrays. */
@@ -402,6 +548,7 @@
           let dot = sum.querySelector(".count-dot");
           if (r.unread && !dot) { dot = document.createElement("span"); dot.className = "count-dot"; sum.appendChild(dot); }
           if (dot) { if (r.unread) dot.textContent = r.unread > 9 ? "9+" : r.unread; else dot.remove(); }
+          document.querySelectorAll("[data-read-all]").forEach((b) => { b.hidden = !r.unread; });
         } catch (e) { /* signed out or offline: try again later */ }
         timer = setTimeout(poll, document.hidden ? 60000 : 15000);
       };
@@ -419,7 +566,8 @@
       await App.api("api/account.php", { action: "read_notifications" });
       document.querySelectorAll(".notif-item.is-unread").forEach((n) => n.classList.remove("is-unread"));
       document.querySelectorAll(".notif .count-dot").forEach((n) => n.remove());
-      b.remove();
+      b.hidden = true;
+      App.toast("All notifications marked as read.");
     } catch (err) { App.fail(err); }
   }));
 
@@ -448,10 +596,11 @@
       if (!empty) {
         empty = document.createElement("tr");
         empty.className = "no-rows";
-        empty.innerHTML = "<td colspan='" + (table.tHead ? table.tHead.rows[0].cells.length : 1) + "' class='muted' style='text-align:center;padding:28px'>Nothing matches. Clear the search or filters.</td>";
+        empty.innerHTML = "<td colspan='" + (table.tHead ? table.tHead.rows[0].cells.length : 1) + "' class='muted table-empty'></td>";
         table.tBodies[0].appendChild(empty);
       }
       empty.hidden = false;
+      empty.cells[0].textContent = rows.length ? "Nothing matches. Clear the search or filters." : (table.dataset.empty || "Nothing here yet.");
     } else if (empty) empty.hidden = true;
     const pager = document.querySelector("[data-pager='#" + table.id + "']");
     if (pager) {
@@ -466,10 +615,32 @@
   App.applyTable = applyTable;
   document.querySelectorAll("table[id]").forEach((t) => {
     const tools = document.querySelector("[data-search='#" + t.id + "'], [data-filter='#" + t.id + "'], [data-pager='#" + t.id + "']");
-    if (!tools) return;
+    if (!tools) {
+      if (t.tBodies[0] && !t.tBodies[0].rows.length) applyTable(t);   // an empty table still says so
+      return;
+    }
     document.querySelectorAll("[data-search='#" + t.id + "']").forEach((i) => i.addEventListener("input", () => { t.dataset.page = 1; applyTable(t); }));
     document.querySelectorAll("[data-filter='#" + t.id + "']").forEach((s) => s.addEventListener("change", () => { t.dataset.page = 1; applyTable(t); }));
     applyTable(t);
+  });
+
+  // ---------- CSV export links carry the page's current search and filters ----------
+  // <a data-export="users"> reads [data-search='#users'] and the role/state filters; data-export="menu" reads the menu tools.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-export]");
+    if (!a) return;
+    const u = new URL(a.href, location.href);
+    const val = (sel) => { const el = document.querySelector(sel); return el ? el.value.trim() : ""; };
+    const set = (k, v) => { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); };
+    if (a.dataset.export === "users") {
+      set("q", val("[data-search='#users']"));
+      set("role", val("[data-filter='#users'][data-key='roles']"));
+      u.searchParams.set("state", val("[data-filter='#users'][data-key='state']"));
+    } else if (a.dataset.export === "menu") {
+      set("q", val("[data-menu-search]"));
+      set("show", val("[data-menu-show]"));
+    }
+    a.href = u.toString();
   });
 
   // ---------- tabs ----------

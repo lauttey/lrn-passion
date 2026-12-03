@@ -31,7 +31,7 @@
     const add = (msgs) => {
       if (first) { log.innerHTML = ""; first = false; }
       if (!msgs.length && !log.children.length) {
-        log.innerHTML = "<p class='chat-empty'>" + (mySide === "CUSTOMER" ? "Questions about this order? Message the café here." : "No messages yet. Write to the customer about this order.") + "</p>";
+        log.innerHTML = "<p class='chat-empty'>" + (mySide === "CUSTOMER" ? "Questions about this order? Message the Passion staff here: a real person from the café answers." : "No messages yet. Write to the customer about this order.") + "</p>";
         return;
       }
       const empty = log.querySelector(".chat-empty");
@@ -91,8 +91,8 @@
     const id = Number(btn.dataset.chatOpen);
     const closed = !!btn.dataset.chatClosed;
     const staff = btn.dataset.side === "STAFF";
-    const head = staff ? "Chat with " + (btn.dataset.with || "the customer") : "Chat with Passion";
-    const sub = staff ? "everyone on staff sees this thread" : "scholars on duty reply here";
+    const head = staff ? "Chat with " + (btn.dataset.with || "the customer") : "Chat with Passion Staff";
+    const sub = staff ? "everyone on staff sees this thread" : "real people: the scholars on duty reply here";
     const dlg = document.createElement("dialog");
     dlg.className = "dialog chat-dialog";
     dlg.setAttribute("aria-label", "Chat about " + btn.dataset.number);

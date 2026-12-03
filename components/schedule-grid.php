@@ -33,12 +33,16 @@ function schedule_toolbar(string $monday, string $view, string $base, bool $show
     $next = date('Y-m-d', strtotime("$monday +7 days"));
     $thisWeek = week_start(today());
     $keep = $view === 'me' ? ['view' => 'me'] : [];
+    $tab = fn (string $v, string $ico, string $label, array $params) => '<a class="seg-link' . ($view === $v ? ' is-on' : '') . '" href="' . $q($params) . '"'
+        . ($view === $v ? ' aria-current="page"' : '') . '>' . icon($ico) . $label . '</a>';
     $h = '<div class="sched-tools">';
-    if ($showMine) {
-        $h .= '<nav class="segmented" aria-label="Schedule view">'
-            . '<a class="seg-link' . ($view === 'cafe' ? ' is-on' : '') . '" href="' . $q(['week' => $monday]) . '"' . ($view === 'cafe' ? ' aria-current="page"' : '') . '>' . icon('users') . 'Café schedule</a>'
-            . '<a class="seg-link' . ($view === 'me' ? ' is-on' : '') . '" href="' . $q(['week' => $monday, 'view' => 'me']) . '"' . ($view === 'me' ? ' aria-current="page"' : '') . '>' . icon('user') . 'View my schedule</a>'
-            . '</nav>';
+    $h .= '<nav class="segmented" aria-label="Schedule view">'
+        . $tab('today', 'clock', 'Today', ['view' => 'today'])
+        . $tab('cafe', 'users', 'Café schedule', ['week' => $monday])
+        . ($showMine ? $tab('me', 'user', 'View my schedule', ['week' => $monday, 'view' => 'me']) : '')
+        . '</nav>';
+    if ($view === 'today') {
+        return $h . '<span class="grow"></span><span class="week">' . e(fmt_date(today(), 'l, F j')) . '</span></div>';
     }
     $h .= '<span class="grow"></span><div class="week-nav">'
         . '<a class="icon-btn" href="' . $q(['week' => $prev] + $keep) . '" aria-label="Previous week">' . icon('chevron-left') . '</a>'
@@ -144,9 +148,9 @@ function schedule_grid(array $sched, bool $admin, int $meId): string
         $whoInner = '<span class="avatar avatar-sm">' . e(initials($u['name'])) . '</span><div>'
             . '<strong>' . e($u['name']) . ((int) $u['user_id'] === $meId ? ' <span class="faint">(you)</span>' : '') . '</strong>'
             . '<small>' . e($sub) . ($showGrades && $r['week_avg'] !== null ? ' · week avg <b class="tone-text-' . grade_tone((int) $r['week_avg']) . '">' . (int) $r['week_avg'] . '</b>' : '') . '</small></div>';
-        // admins: the name opens that person's grade summary (scripts/pages/schedule-admin.js)
-        $who = $admin
-            ? '<button type="button" class="who-in who-btn" data-staff-summary="' . (int) $u['user_id'] . '" title="See ' . e($u['first_name']) . '\'s grade summary">' . $whoInner . '<span class="who-go">' . icon('chevron-right') . '</span></button>'
+        // admins: any name opens that person's grade summary; staff: only their own name opens theirs
+        $who = $admin || (int) $u['user_id'] === $meId
+            ? '<button type="button" class="who-in who-btn" data-staff-summary="' . (int) $u['user_id'] . '" title="' . ((int) $u['user_id'] === $meId && !$admin ? 'See my grade summary' : 'See ' . e($u['first_name']) . '\'s grade summary') . '">' . $whoInner . '<span class="who-go">' . icon('chevron-right') . '</span></button>'
             : '<div class="who-in">' . $whoInner . '</div>';
         $h .= '<tr class="' . ((int) $u['user_id'] === $meId ? 'is-me' : '') . '"><th scope="row" class="who">' . $who . '</th>';
         foreach ($sched['days'] as $d) {
@@ -204,4 +208,131 @@ function my_schedule(array $sched, int $meId): string
     $h .= '</div>';
     $h .= '<p class="muted small my-sum">' . $shifts . ' shift' . ($shifts === 1 ? '' : 's') . ' this week · ' . round($hours) . ' hours</p>';
     return $h;
+}
+
+/**
+ * Today: only today's shifts and stations. Your own day on top (staff), then who is on, grouped by shift.
+ * Grades show for admins, and for staff only their own.
+ */
+function today_view(int $meId, bool $admin): string
+{
+    $today = today();
+    $sched = schedule_week(week_start($today));
+    $mine = null;
+    $byShift = [];
+    $leave = [];
+    foreach ($sched['rows'] as $r) {
+        $c = $r['cells'][$today] ?? null;
+        if ((int) $r['user']['user_id'] === $meId) {
+            $mine = ['row' => $r, 'cell' => $c];
+        }
+        if (!$c) {
+            continue;
+        }
+        if ($c['duty_type'] === 'LEAVE') {
+            $leave[] = $r['user']['name'];
+            continue;
+        }
+        $key = ($c['shift']['start_time'] ?? '99') . '|' . ($c['shift']['shift_name'] ?? '');
+        $byShift[$key][] = ['user' => $r['user'], 'cell' => $c];
+    }
+    ksort($byShift);
+    $h = '';
+    if ($mine) {
+        $c = $mine['cell'];
+        $h .= '<section class="today-me panel">';
+        if (!$c) {
+            $h .= '<div class="today-me-body"><span class="today-ico">' . icon('sun') . '</span><div><h2>You\'re off today</h2><p class="muted">Enjoy the day. Check the Café schedule for your next shift.</p></div></div>';
+        } elseif ($c['duty_type'] === 'LEAVE') {
+            $h .= '<div class="today-me-body"><span class="today-ico">' . icon('calendar') . '</span><div><h2>You\'re on leave today</h2>' . ($c['notes'] ? '<p class="muted">' . e($c['notes']) . '</p>' : '') . '</div></div>';
+        } else {
+            $start = strtotime($today . ' ' . $c['shift']['start_time']);
+            $end = strtotime($today . ' ' . $c['shift']['end_time']);
+            $now = time();
+            $state = $now < $start ? 'Starts at ' . fmt_clock($c['shift']['start_time']) . ' (in ' . human_minutes((int) round(($start - $now) / 60)) . ')'
+                : ($now < $end ? 'On shift now · ends at ' . fmt_clock($c['shift']['end_time']) . ' (' . human_minutes((int) round(($end - $now) / 60)) . ' left)' : 'Your shift has ended');
+            $h .= '<div class="today-me-body"><span class="today-ico">' . icon('clock') . '</span><div class="grow"><p class="eyebrow">Your shift today</p>'
+                . '<h2>' . e($c['shift']['shift_name']) . ' · ' . e(shift_span($c['shift'])) . '</h2>'
+                . '<div class="duty-stations today-stations">' . implode('', array_map(fn ($st) => station_chip($st), $c['stations'])) . '</div>'
+                . '<p class="today-state">' . e($state) . '</p>' . ($c['notes'] ? '<p class="small muted">' . e($c['notes']) . '</p>' : '') . '</div>';
+            if ($c['grade']) {
+                $g = (int) $c['grade']['grade'];
+                $h .= '<span class="grade-pill tone-' . grade_tone($g) . '" title="' . e($c['grade']['remarks'] ?? '') . '">' . $g . '<small>/100</small></span>';
+            }
+            $h .= '</div>';
+        }
+        $h .= '</section>';
+    }
+    $h .= '<section class="panel today-roster"><div class="panel-head"><h2>Who\'s on today</h2><span class="muted small">' . array_sum(array_map('count', $byShift)) . ' on duty' . ($leave ? ' · ' . count($leave) . ' on leave' : '') . '</span></div>';
+    if (!$byShift) {
+        $h .= empty_state('No one is on the schedule today', $admin ? 'Assign today\'s shifts on the Café schedule.' : 'The café may be closed today.', '', 'calendar');
+    }
+    foreach ($byShift as $list) {
+        $shift = $list[0]['cell']['shift'];
+        $h .= '<div class="today-shift"><h3>' . e($shift['shift_name'] ?? 'Shift') . ' <span class="muted">' . e(shift_span($shift)) . '</span></h3><ul class="today-list">';
+        foreach ($list as $x) {
+            $c = $x['cell'];
+            $isMe = (int) $x['user']['user_id'] === $meId;
+            $grade = '';
+            if ($c['grade'] && ($admin || $isMe)) {
+                $g = (int) $c['grade']['grade'];
+                $grade = '<span class="grade-pill tone-' . grade_tone($g) . '">' . $g . '<small>/100</small></span>';
+            } elseif ($admin && $c['ended']) {
+                $grade = '<button type="button" class="rate-pill" data-grade="' . (int) $c['assignment_id'] . '" data-who="' . e($x['user']['first_name']) . '" data-day="' . e(fmt_date($today, 'D M j')) . '">' . icon('star') . 'Rate</button>';
+            }
+            $h .= '<li class="' . ($isMe ? 'is-me' : '') . '"><span class="avatar avatar-sm">' . e(initials($x['user']['name'])) . '</span>'
+                . '<div class="grow"><strong>' . e($x['user']['name']) . ($isMe ? ' <span class="faint">(you)</span>' : '') . '</strong>'
+                . '<span class="duty-stations">' . implode('', array_map(fn ($st) => station_chip($st, true), $c['stations'])) . '</span></div>' . $grade . '</li>';
+        }
+        $h .= '</ul></div>';
+    }
+    if ($leave) {
+        $h .= '<p class="small muted today-leave">On leave: ' . e(implode(', ', $leave)) . '</p>';
+    }
+    return $h . '</section>';
+}
+
+/**
+ * Admins: every finished shift of the last four weeks that has no grade yet, oldest first, each with a Rate
+ * button (scripts/pages/schedule-admin.js opens the grade pop-up).
+ */
+function grading_queue(): array
+{
+    $grades = index_by(rows('duty_grades'), 'assignment_id');
+    $shifts = index_by(rows('shifts'), 'shift_id');
+    $stations = index_by(rows('stations'), 'station_id');
+    $links = group_by(live_rows('duty_assignment_stations'), 'assignment_id');
+    $staff = index_by(staff_members(), 'user_id');
+    $from = date('Y-m-d', strtotime('-28 days'));
+    $out = [];
+    foreach (live_rows('duty_assignments') as $a) {
+        if ($a['duty_type'] !== 'WORK' || $a['duty_date'] < $from || isset($grades[$a['assignment_id']]) || !isset($staff[$a['staff_id']])) {
+            continue;
+        }
+        $sh = $shifts[$a['shift_id']] ?? null;
+        if (!shift_ended($a, $sh)) {
+            continue;
+        }
+        $out[] = ['id' => (int) $a['assignment_id'], 'date' => $a['duty_date'], 'user' => $staff[$a['staff_id']], 'shift' => $sh,
+            'stations' => array_values(array_filter(array_map(fn ($l) => $stations[$l['station_id']] ?? null, $links[$a['assignment_id']] ?? [])))];
+    }
+    usort($out, fn ($x, $y) => [$x['date'], $x['shift']['start_time'] ?? ''] <=> [$y['date'], $y['shift']['start_time'] ?? '']);
+    return $out;
+}
+
+function grading_queue_panel(array $queue): string
+{
+    if (!$queue) {
+        return '';
+    }
+    $n = count($queue);
+    $h = '<details class="panel grade-queue"' . ($n <= 8 ? ' open' : '') . '><summary class="panel-head"><h2>' . icon('star') . $n . ' shift' . ($n === 1 ? '' : 's') . ' to grade</h2>'
+        . '<span class="muted small">Finished in the last four weeks, oldest first</span></summary><ul class="today-list grade-queue-list">';
+    foreach ($queue as $q) {
+        $h .= '<li><span class="avatar avatar-sm">' . e(initials($q['user']['name'])) . '</span><div class="grow"><strong>' . e($q['user']['name']) . '</strong>'
+            . '<small class="muted">' . e(fmt_date($q['date'], 'D, M j')) . ' · ' . e(($q['shift']['shift_name'] ?? '') . ' ' . shift_span($q['shift'])) . '</small>'
+            . '<span class="duty-stations">' . implode('', array_map(fn ($st) => station_chip($st, true), $q['stations'])) . '</span></div>'
+            . '<button type="button" class="rate-pill" data-grade="' . $q['id'] . '" data-who="' . e($q['user']['first_name']) . '" data-day="' . e(fmt_date($q['date'], 'D M j')) . '">' . icon('star') . 'Rate</button></li>';
+    }
+    return $h . '</ul></details>';
 }

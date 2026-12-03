@@ -21,12 +21,14 @@ const PAGES = [
     'staff.history'   => ['Order history', 'pages/staff/history.php', 'STAFF|ADMIN', 'counter', 'history'],
     'staff.inventory' => ['Inventory', 'pages/staff/inventory.php', 'STAFF|ADMIN', 'counter', 'box'],
     'staff.schedule'  => ['Schedule', 'pages/staff/schedule.php', 'STAFF', 'counter', 'calendar'],
+    'admin.today'     => ['Today', 'pages/admin/today.php', 'ADMIN', 'manage', 'sun'],
     'admin.analytics' => ['Analytics', 'pages/admin/analytics.php', 'ADMIN', 'manage', 'chart'],
     'admin.schedule'  => ['Schedule & grades', 'pages/admin/schedule.php', 'ADMIN', 'manage', 'calendar-check'],
     'admin.home'      => ['Home page', 'pages/admin/home.php', 'ADMIN', 'manage', 'layout'],
     'admin.menu'      => ['Menu', 'pages/admin/menu.php', 'ADMIN', 'manage', 'menu-book'],
     'admin.users'     => ['Users', 'pages/admin/users.php', 'ADMIN', 'manage', 'users'],
     'admin.settings'  => ['Settings', 'pages/admin/settings.php', 'ADMIN', 'manage', 'cog'],
+    'admin.archive'   => ['Archive', 'pages/admin/archive.php', 'ADMIN', 'manage', 'archive'],
     'admin.activity'  => ['Activity log', 'pages/admin/activity.php', 'ADMIN', 'manage', 'shield'],
     'account'         => ['My account', 'pages/account.php', '*', null, 'user'],
 ];
@@ -48,7 +50,7 @@ function current_user(bool $fresh = false): ?array
         return $cache = null;
     }
     $user = row_by('users', 'user_id', $id);
-    if (!$user || $user['account_status'] !== 'ACTIVE' || !empty($user['archived_at'])) {
+    if (!$user || $user['account_status'] !== 'ACTIVE' || is_removed($user)) {
         unset($_SESSION['user_id']);
         return $cache = null;
     }
@@ -60,7 +62,7 @@ function user_roles(int $userId): array
 {
     $roleIds = [];
     foreach (rows_where('user_roles', 'user_id', $userId) as $ur) {
-        if (empty($ur['archived_at'])) {
+        if (!is_removed($ur)) {
             $roleIds[] = (int) $ur['role_id'];
         }
     }
@@ -168,7 +170,7 @@ function attempt_login(string $email, string $password): array
     $email = strtolower(trim($email));
     $user = null;
     foreach (rows('users') as $u) {
-        if (strtolower($u['email']) === $email && empty($u['archived_at'])) {
+        if (strtolower($u['email']) === $email && !is_removed($u)) {
             $user = $u;
             break;
         }
@@ -223,7 +225,7 @@ function landing_url(array $user, ?string $next = null): string
         return page_url('customer.order');
     }
     if (in_array('ADMIN', $codes, true)) {
-        return page_url('admin.analytics');
+        return page_url('admin.today');
     }
     if (in_array('STAFF', $codes, true)) {
         return page_url('staff.pos');

@@ -2,18 +2,19 @@
 /**
  * Admin: Users. Admins create Staff and Admin accounts (customers sign up on their own) and can add the
  * Staff or Admin role to an existing customer. One account can hold several roles. Staff can carry scholar
- * details (batch, scholar ID, training dates). Deleting an account hides it here and keeps it in the database as inactive; to block sign-in for a while, set the status to Inactive or Suspended instead.
+ * details (batch, scholar ID, training dates). Archive hides an account (it can be restored from Manage → Archive); Delete hides it
+ * for good. To block sign-in for a while, set the status to Inactive or Suspended instead.
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('admin.users');
 
 $users = users_full();
 $batches = sort_by(rows('scholar_batches'), 'start_date', true);
-$count = fn ($code) => count(array_filter($users, fn ($u) => empty($u['archived_at']) && in_array($code, $u['roles'], true)));
+$count = fn ($code) => count(array_filter($users, fn ($u) => !is_removed($u) && in_array($code, $u['roles'], true)));
 $data = [];
 foreach ($users as $u) {
     $data[(int) $u['user_id']] = ['user_id' => (int) $u['user_id'], 'first_name' => $u['first_name'], 'last_name' => $u['last_name'], 'email' => $u['email'],
-        'contact_number' => $u['contact_number'], 'account_status' => $u['account_status'], 'roles' => $u['roles'], 'archived' => !empty($u['archived_at']),
+        'contact_number' => $u['contact_number'], 'account_status' => $u['account_status'], 'roles' => $u['roles'], 'archived' => is_removed($u),
         'scholar' => $u['scholar'] ? ['batch_id' => (int) $u['scholar']['batch_id'], 'scholar_no' => $u['scholar']['scholar_no'], 'training_start' => $u['scholar']['training_start'],
             'training_end' => $u['scholar']['training_end'], 'training_status' => $u['scholar']['training_status'], 'remarks' => $u['scholar']['remarks']] : null];
 }
@@ -29,7 +30,7 @@ require ROOT_PATH . '/components/app-start.php';
 $statusTone = ['ACTIVE' => 'ok', 'INACTIVE' => 'muted', 'SUSPENDED' => 'bad'];
 $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok', 'DROPPED' => 'muted'];
 ?>
-<p class="notice" style="margin-bottom:14px"><?= icon('info') ?><span>Customers create their own accounts when they sign up. Here you add Staff and Admin accounts, or give an existing customer the Staff or Admin role. Deleting an account hides it here and keeps it in the database as inactive; to block sign-in for a while, set the status to Inactive or Suspended instead.</span></p>
+<p class="notice" style="margin-bottom:14px"><?= icon('info') ?><span>Customers create their own accounts when they sign up. Here you add Staff and Admin accounts, or give an existing customer the Staff or Admin role. <strong>Archive</strong> hides an account until you restore it from Archive; <strong>Delete</strong> removes it for good. To block sign-in for a while, set the status to Inactive or Suspended instead.</span></p>
 <div class="toolbar" style="margin-bottom:12px">
     <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Name, e-mail or scholar ID" data-search="#users" aria-label="Search users"></div>
     <select class="select input-sm" data-filter="#users" data-key="roles" aria-label="Role">
@@ -38,13 +39,17 @@ $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok'
     <select class="select input-sm" data-filter="#users" data-key="state" aria-label="Status">
         <option value="current" selected>Current accounts</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="">Everyone</option>
     </select>
+    <span class="grow"></span>
+    <a class="btn" href="<?= e(url('api/export.php?what=users')) ?>" data-export="users" title="Download the accounts shown (with your search and filters) for Excel or Google Sheets"><?= icon('download') ?>Export CSV</a>
 </div>
-<div class="panel table-wrap">
-    <table class="table" id="users" data-page-size="20">
+<?php $layout = chosen_layout('users', ['table' => 1, 'cards' => 1], 'table'); ?>
+<div class="spread" style="margin:-4px 0 10px"><span class="small muted">Show accounts as</span><?= layout_switcher('users', ['table' => ['Table', 'table'], 'cards' => ['Cards', 'layers']], $layout) ?></div>
+<div class="panel table-wrap" data-layout-target="users" data-layout="<?= e($layout) ?>">
+    <table class="table" id="users" data-page-size="20" data-empty="No accounts yet. Use “Add staff or admin” above.">
         <thead><tr><th>Name</th><th>Roles</th><th>Scholar</th><th>Status</th><th>Last sign-in</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
         <?php foreach ($users as $u):
-            if (!empty($u['archived_at'])) { continue; }   // deleted accounts are not shown
+            if (is_removed($u)) { continue; }   // archived accounts are in Manage → Archive; deleted ones are gone
             $arch = false;
             $s = $u['scholar'];
             $roleKeys = $u['roles'];
@@ -59,7 +64,7 @@ $trainTone = ['IN_TRAINING' => 'info', 'ON_LEAVE' => 'warn', 'GRADUATED' => 'ok'
             <td class="actions">
                 <?php if (!$arch): ?><button type="button" class="btn btn-sm" data-edit-user="<?= (int) $u['user_id'] ?>"><?= icon('edit') ?>Edit</button><?php endif; ?>
                 <?php if ((int) $u['user_id'] !== (int) $me['user_id']): ?>
-                <button type="button" class="btn btn-sm btn-ghost is-delete" data-archive-user="<?= (int) $u['user_id'] ?>" data-archive="1" data-name="<?= e($u['name']) ?>"><?= icon('trash') ?>Delete</button>
+                <?= remove_buttons('users', (int) $u['user_id'], $u['name'] . '\'s account', ['note' => 'They can\'t sign in. Their orders, grades and history stay.']) ?>
                 <?php endif; ?>
             </td>
         </tr>

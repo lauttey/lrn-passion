@@ -95,6 +95,15 @@ return [
             ],
         ]],
     ],
+    'CALENDAR' => [
+        'label' => 'Calendar', 'icon' => 'calendar',
+        'description' => 'Which days the café is open, closed or open half a day, and why. It comes from the calendar in Settings.',
+        'templates' => [
+            'month' => ['label' => 'Month calendar', 'description' => 'A month at a time, with arrows to see the next months.'],
+            'list' => ['label' => 'Upcoming changes', 'description' => 'Only the coming days that differ from the usual hours, listed with their reasons.'],
+        ],
+        'defaults' => ['heading' => 'When we\'re open', 'subheading' => 'Our calendar, with closed days and half days'],
+    ],
     'GALLERY' => [
         'label' => 'Gallery', 'icon' => 'image',
         'description' => 'Photos from the café, the kitchen and events.',

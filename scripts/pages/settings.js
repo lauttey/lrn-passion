@@ -58,7 +58,6 @@
   const cal = document.querySelector("[data-cal]");
   if (C && cal) {
     let special = C.special || {};
-    const REASONS = C.reasons || {};
     const grid = cal.querySelector("[data-cal-grid]");
     const title = cal.querySelector("[data-cal-title]");
     const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -113,10 +112,8 @@
         "<div class='daymore' data-more>" +
           "<div class='form-grid cols-2' data-times><div class='field'><label for='cal-from'>Opens</label><input class='input' type='time' id='cal-from' value='" + App.esc(from) + "'></div>" +
           "<div class='field'><label for='cal-to'>Closes</label><input class='input' type='time' id='cal-to' value='" + App.esc(to) + "'></div></div>" +
-          "<div class='field'><span class='label' id='cal-reason-l'>Reason</span><div class='reason-picks' role='radiogroup' aria-labelledby='cal-reason-l'>" +
-            Object.entries(REASONS).map(([k, l]) => "<label class='reason-pick'><input type='radio' name='reason' value='" + k + "'" + (sp && sp.reason === k ? " checked" : "") + "><span>" + App.esc(l) + "</span></label>").join("") + "</div></div>" +
-          "<div class='field'><label for='cal-note'>Note for customers <span class='faint'>(optional)</span></label>" +
-          "<input class='input' id='cal-note' maxlength='100' placeholder='e.g. Birthday booking in the afternoon' value='" + App.esc((sp && sp.note) || "") + "'></div>" +
+          "<div class='field'><label for='cal-note'>Reason <span class='faint'>(customers see it)</span></label>" +
+          "<input class='input' id='cal-note' maxlength='100' placeholder='e.g. Christmas Day, Birthday booking in the afternoon, Staff training' value='" + App.esc(why(sp)) + "'></div>" +
         "</div><p class='form-error'></p>";
       const dlg = App.dialog({ title: nice(key), body, autofocus: false,
         actions: ["<button type='button' class='btn' data-x>Cancel</button>", "<button type='button' class='btn btn-primary' data-save>Save</button>"] });
@@ -135,7 +132,7 @@
         const k = kind();
         try {
           const r = await App.api("api/settings.php", { action: "special_day", date: key, type: k, open_time: q("#cal-from").value, close_time: q("#cal-to").value,
-            reason: (q("input[name=reason]:checked") || {}).value || "", note: q("#cal-note").value });
+            reason: "", note: q("#cal-note").value });
           special = r.special || {};
           render();
           dlg.close();

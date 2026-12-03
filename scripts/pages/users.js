@@ -80,12 +80,5 @@
     if (e.target.closest("[data-new-user]")) { userDialog(null); return; }
     const ed = e.target.closest("[data-edit-user]");
     if (ed) { userDialog(P.users[ed.dataset.editUser]); return; }
-    const ar = e.target.closest("[data-archive-user]");
-    if (ar) {
-      const archive = ar.dataset.archive === "1";
-      if (archive && !(await App.confirm({ title: "Are you sure you want to delete " + ar.dataset.name + "'s account?", text: "They can't sign in and disappear from the lists. Their orders, grades and history stay, and the database keeps the account as inactive. The e-mail can be used again for a new account.", confirm: "Delete account", danger: true }))) return;
-      try { await App.api("api/users.php", { action: "archive", user_id: Number(ar.dataset.archiveUser), archive: archive ? 1 : 0 }); App.reloadWith("Deleted " + ar.dataset.name + "'s account."); }
-      catch (ex) { App.fail(ex); }
-    }
   });
 })();

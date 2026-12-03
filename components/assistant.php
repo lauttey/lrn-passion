@@ -25,18 +25,21 @@ if (in_array('ADMIN', $__roles, true)) {
 ?>
 <link rel="stylesheet" href="<?= e(asset('styles/assistant.css')) ?>">
 <div class="ai" data-ai data-user="<?= $__me ? (int) $__me['user_id'] : 0 ?>">
-    <button type="button" class="ai-fab" data-ai-toggle aria-expanded="false" aria-controls="ai-panel" title="Ask Passion">
-        <?= icon('chat') ?><span class="ai-fab-label">Ask us</span>
+    <button type="button" class="ai-fab" data-ai-toggle aria-expanded="false" aria-controls="ai-panel" title="AI Chatbot">
+        <?= icon('sparkle') ?><span class="ai-fab-label">AI Chatbot</span>
     </button>
-    <section class="ai-panel" id="ai-panel" role="dialog" aria-label="Passion assistant" hidden>
+    <section class="ai-panel" id="ai-panel" role="dialog" aria-label="AI Chatbot" hidden>
         <header class="ai-head">
             <span class="ai-avatar"><?= icon('sparkle') ?></span>
-            <div class="ai-title"><strong>Passion assistant</strong><small><?= e($__about) ?></small></div>
+            <div class="ai-title"><strong>AI Chatbot <span class="ai-badge">AI</span></strong><small>Automatic answers · <?= e($__about) ?></small></div>
             <button type="button" class="icon-btn" data-ai-reset title="Start over" aria-label="Start over"><?= icon('refresh') ?></button>
             <button type="button" class="icon-btn" data-ai-toggle title="Close" aria-label="Close"><?= icon('x') ?></button>
         </header>
         <div class="ai-log" data-ai-log aria-live="polite">
-            <div class="ai-msg is-bot"><p>Hi<?= $__first !== '' ? ' ' . e($__first) : '' ?>! I can help with <?= e(assistant_can_help($__me)) ?>. What would you like to know?</p></div>
+            <div class="ai-msg is-bot"><p>Hi<?= $__first !== '' ? ' ' . e($__first) : '' ?>! I'm Passion's <strong>AI chatbot</strong>, not a person. I can help with <?= e(assistant_can_help($__me)) ?>.</p>
+                <p class="ai-human"><?= $__me && has_role('CUSTOMER', $__me)
+                    ? 'To talk to a real person, open <strong>My orders</strong>, then tap the chat button on your order (<strong>Chat with Passion Staff</strong>).'
+                    : ($__me ? '' : 'To talk to a real person about an order, sign in and use <strong>Chat with Passion Staff</strong> on the order.') ?></p></div>
         </div>
         <div class="ai-chips" data-ai-chips>
             <?php foreach ($__chips as $c): ?><button type="button" class="ai-chip"><?= e($c) ?></button><?php endforeach; ?>
@@ -46,7 +49,7 @@ if (in_array('ADMIN', $__roles, true)) {
             <textarea id="ai-input" class="ai-input" rows="1" maxlength="600" placeholder="Ask a question…" required></textarea>
             <button type="submit" class="ai-send" aria-label="Send" title="Send"><?= icon('send') ?></button>
         </form>
-        <p class="ai-foot">Answers come from live café data but can still be wrong. The assistant can only look things up, not change them.</p>
+        <p class="ai-foot">This is an AI, not a staff member. Answers come from live café data but can still be wrong, and it can only look things up, not change them.</p>
     </section>
 </div>
 <script src="<?= e(asset('scripts/assistant.js')) ?>" defer></script>

@@ -10,8 +10,8 @@ $me = require_page('admin.home');
 
 $types = section_types();
 $all = site_sections(true);
-$live = array_values(array_filter($all, fn ($s) => empty($s['archived_at'])));
-$removed = array_values(array_filter($all, fn ($s) => !empty($s['archived_at'])));
+$live = array_values(array_filter($all, fn ($s) => !is_removed($s)));
+$removed = array_values(array_filter($all, fn ($s) => is_removed($s)));
 $present = array_map(fn ($s) => $s['section_type'], $live);
 $slides = carousel_slides();
 $featured = featured_products();
@@ -53,9 +53,12 @@ function media_field(string $name, ?string $path, string $kind = 'image', string
 /** One row of the How to order steps editor (also cloned by scripts/pages/home-builder.js for new steps). */
 function step_row(array $st = []): string
 {
+    // the icon is picked by clicking the icon itself (no list of names)
+    $cur = $st['icon'] ?? 'check';
     $opts = '';
     foreach (step_icons() as $k => $label) {
-        $opts .= '<option value="' . e($k) . '"' . (($st['icon'] ?? 'check') === $k ? ' selected' : '') . '>' . e($label) . '</option>';
+        $opts .= '<button type="button" class="icon-choice' . ($cur === $k ? ' is-on' : '') . '" data-icon-choice="' . e($k) . '" role="radio" aria-checked="' . ($cur === $k ? 'true' : 'false') . '"'
+            . ' title="' . e($label) . '" aria-label="' . e($label) . '">' . icon($k) . '</button>';
     }
     return '<li class="step-edit" data-step>'
         . '<span class="step-edit-icon" data-step-preview>' . icon($st['icon'] ?? 'check') . '</span>'
@@ -63,7 +66,8 @@ function step_row(array $st = []): string
         . '<div class="row-wrap"><span class="step-edit-num" data-step-num></span>'
         . '<input class="input grow" data-step-title maxlength="60" value="' . e($st['title'] ?? '') . '" placeholder="e.g. Pick from the menu" aria-label="Step title"></div>'
         . '<textarea class="textarea" data-step-text rows="2" maxlength="200" placeholder="One or two short sentences" aria-label="What happens in this step">' . e($st['text'] ?? '') . '</textarea>'
-        . '<label class="step-edit-iconpick"><span class="small muted">Icon</span><select class="select" data-step-icon>' . $opts . '</select></label></div>'
+        . '<div class="step-edit-iconpick"><span class="small muted">Icon</span><input type="hidden" data-step-icon value="' . e($cur) . '">'
+        . '<div class="icon-choices" role="radiogroup" aria-label="Icon for this step">' . $opts . '</div></div></div>'
         . '<div class="step-edit-tools"><button type="button" class="icon-btn" data-step-move="-1" title="Move up">' . icon('chevron-up') . '</button>'
         . '<button type="button" class="icon-btn" data-step-move="1" title="Move down">' . icon('chevron-down') . '</button>'
         . '<button type="button" class="icon-btn is-delete" data-step-remove title="Remove this step" aria-label="Remove this step">' . icon('trash') . '</button></div></li>';
@@ -101,7 +105,7 @@ require ROOT_PATH . '/components/app-start.php';
 <div class="builder">
     <div class="builder-side">
         <div class="spread builder-head">
-            <div><h2>Sections</h2><p class="small muted">Top to bottom, as they appear. Each type can be on the page once.</p></div>
+            <div><h2>Sections</h2><p class="small muted">Top to bottom, as they appear. Drag a section by its handle, or use the arrows. Each type can be on the page once.</p></div>
             <button type="button" class="btn btn-primary btn-sm" data-add-section<?= count($present) === count($types) ? ' disabled title="Every section type is on the page"' : '' ?>><?= icon('plus') ?>Add a section</button>
         </div>
         <div class="sec-list">
@@ -111,6 +115,7 @@ require ROOT_PATH . '/components/app-start.php';
             $tplLabel = $def['templates'][$s['template_code']]['label'] ?? $s['template_code']; ?>
             <article class="sec-item<?= (int) $s['is_visible'] ? '' : ' is-hidden' ?>" data-sec="<?= (int) $s['section_id'] ?>" data-type="<?= e($s['section_type']) ?>">
                 <div class="sec-item-head">
+                    <button type="button" class="drag-handle" data-drag title="Drag to move the section up or down" aria-label="Drag to move the <?= e(strtolower($def['label'])) ?> section (or use the arrows)"><?= icon('grip') ?></button>
                     <?= template_thumb($s['section_type'], $s['template_code']) ?>
                     <div class="grow"><h3><?= e($def['label']) ?></h3><p><?= e($tplLabel) ?><?= (int) $s['is_visible'] ? '' : ' · hidden' ?></p></div>
                     <div class="sec-item-tools">
@@ -118,7 +123,7 @@ require ROOT_PATH . '/components/app-start.php';
                         <button type="button" class="icon-btn" data-sec-move="1" title="Move down"<?= $i === count($live) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
                         <button type="button" class="icon-btn" data-sec-visible="<?= (int) $s['is_visible'] ? 0 : 1 ?>" title="<?= (int) $s['is_visible'] ? 'Hide from the page' : 'Show on the page' ?>"><?= icon((int) $s['is_visible'] ? 'eye' : 'eye-off') ?></button>
                         <button type="button" class="icon-btn" data-sec-open aria-expanded="false" title="Edit"><?= icon('edit') ?></button>
-                        <button type="button" class="icon-btn is-delete" data-sec-remove title="Remove the <?= e(strtolower($def['label'])) ?> section" aria-label="Remove the <?= e(strtolower($def['label'])) ?> section"><?= icon('trash') ?></button>
+                        <?= remove_buttons('site_sections', (int) $s['section_id'], 'the ' . $def['label'] . ' section', ['compact' => true, 'note' => 'Its content is kept with it.']) ?>
                     </div>
                 </div>
                 <div class="sec-item-body" hidden>
@@ -166,7 +171,7 @@ require ROOT_PATH . '/components/app-start.php';
                             <label class="check"><input type="checkbox" name="autoplay" data-single<?= !isset($set['autoplay']) || $set['autoplay'] ? ' checked' : '' ?>><span>Play the slides on their own (each slide sets its own time)</span></label>
                         <?php endif; ?>
                         <div class="sec-form-foot">
-                            <button type="button" class="btn btn-ghost btn-sm is-delete" data-sec-remove><?= icon('trash') ?>Remove section</button>
+                            <?= remove_buttons('site_sections', (int) $s['section_id'], 'the ' . $def['label'] . ' section', ['note' => 'Its content is kept with it.']) ?>
                             <span class="grow"></span>
                             <button type="submit" class="btn btn-primary btn-sm">Save <?= e(strtolower($def['label'])) ?></button>
                         </div>
@@ -185,7 +190,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <button type="button" class="icon-btn" data-slide-move="<?= (int) $sl['slide_id'] ?>" data-dir="-1" title="Move up"<?= $k === 0 ? ' disabled' : '' ?>><?= icon('chevron-up') ?></button>
                                 <button type="button" class="icon-btn" data-slide-move="<?= (int) $sl['slide_id'] ?>" data-dir="1" title="Move down"<?= $k === count($slides) - 1 ? ' disabled' : '' ?>><?= icon('chevron-down') ?></button>
                                 <button type="button" class="icon-btn" data-slide-edit="<?= (int) $sl['slide_id'] ?>" title="Edit the slide"><?= icon('edit') ?></button>
-                                <button type="button" class="icon-btn is-delete" data-slide-delete="<?= (int) $sl['slide_id'] ?>" title="Remove the slide" aria-label="Remove the slide"><?= icon('trash') ?></button>
+                                <?= remove_buttons('carousel_slides', (int) $sl['slide_id'], $sl['heading'] ? 'the slide “' . $sl['heading'] . '”' : 'this slide', ['compact' => true]) ?>
                             </div>
                         <?php endforeach; ?>
                         <?php if (!$slides): ?><p class="muted small">No slides yet. The carousel stays hidden until it has one.</p><?php endif; ?>
@@ -224,7 +229,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <span class="mini-thumb"><?php if ($ev['image_path']): ?><img src="<?= e(url($ev['image_path'])) ?>" alt=""><?php else: ?><?= icon('calendar') ?><?php endif; ?></span>
                                 <div class="grow"><strong><?= e($ev['title']) ?></strong><small><?= e(fmt_date($ev['starts_at'], 'D, M j · g:i A')) ?><?= $ev['venue'] ? ' · ' . e($ev['venue']) : '' ?><?= $past ? ' · past' : ((int) $ev['is_visible'] ? '' : ' · hidden') ?></small></div>
                                 <button type="button" class="icon-btn" data-event-edit="<?= (int) $ev['event_id'] ?>" title="Edit"><?= icon('edit') ?></button>
-                                <button type="button" class="icon-btn is-delete" data-event-archive="<?= (int) $ev['event_id'] ?>" data-name="<?= e($ev['title']) ?>" title="Delete the event" aria-label="Delete <?= e($ev['title']) ?>"><?= icon('trash') ?></button>
+                                <?= remove_buttons('site_events', (int) $ev['event_id'], 'the event ' . $ev['title'], ['compact' => true]) ?>
                             </div>
                         <?php endforeach; ?>
                         <?php if (!$events): ?><p class="muted small">No events yet. The section stays hidden until one is coming up.</p><?php endif; ?>
@@ -239,7 +244,7 @@ require ROOT_PATH . '/components/app-start.php';
                                 <div class="photo-tools">
                                     <button type="button" class="icon-btn" data-photo-move="<?= (int) $ph['photo_id'] ?>" data-dir="-1" title="Move earlier"<?= $k === 0 ? ' disabled' : '' ?>><?= icon('chevron-left') ?></button>
                                     <button type="button" class="icon-btn" data-photo-move="<?= (int) $ph['photo_id'] ?>" data-dir="1" title="Move later"<?= $k === count($photos) - 1 ? ' disabled' : '' ?>><?= icon('chevron-right') ?></button>
-                                    <button type="button" class="icon-btn is-delete" data-photo-archive="<?= (int) $ph['photo_id'] ?>" title="Remove the photo" aria-label="Remove the photo"><?= icon('trash') ?></button>
+                                    <?= remove_buttons('gallery_photos', (int) $ph['photo_id'], $ph['caption'] ? 'the photo “' . $ph['caption'] . '”' : 'this photo', ['compact' => true, 'note' => 'The file stays on the site.']) ?>
                                 </div></figure>
                         <?php endforeach; ?>
                         </div>

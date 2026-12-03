@@ -119,6 +119,9 @@ require ROOT_PATH . '/components/app-start.php';
     <?php if ($f['q'] || $f['source'] || $f['type'] || $f['status'] || $range !== '7d'): ?>
     <a class="btn btn-ghost" href="<?= e(url('pages/staff/history.php')) ?>">Clear filters</a>
     <?php endif; ?>
+    <?php if ($total): ?>
+    <a class="btn btn-ghost history-export" href="<?= e(url('api/export.php') . '?' . http_build_query(['what' => 'history'] + array_filter(array_diff_key($_GET, ['id' => 1, 'page' => 1]), fn ($v) => $v !== ''))) ?>" title="Download these <?= number_format($total) ?> orders for Excel or Google Sheets"><?= icon('download') ?>Export CSV</a>
+    <?php endif; ?>
 </form>
 
 <?php if (!$total): ?>

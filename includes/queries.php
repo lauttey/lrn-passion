@@ -57,7 +57,7 @@ function categories(bool $withArchived = false): array
 /** Is a batch sellable right now: in use, pieces left, not expired. */
 function batch_sellable(array $b, ?string $at = null): bool
 {
-    return empty($b['archived_at']) && (int) $b['quantity_on_hand'] > 0 && $b['expires_at'] > ($at ?? now());
+    return !is_removed($b) && (int) $b['quantity_on_hand'] > 0 && $b['expires_at'] > ($at ?? now());
 }
 
 /**
@@ -74,7 +74,7 @@ function stock_summary(): array
     $soon = date('Y-m-d H:i:s', strtotime('+6 hours'));
     $out = [];
     foreach (rows('inventory_batches') as $b) {
-        if (!empty($b['archived_at']) || (int) $b['quantity_on_hand'] <= 0) {
+        if (is_removed($b) || (int) $b['quantity_on_hand'] <= 0) {
             continue;
         }
         $pid = (int) $b['product_id'];
@@ -147,14 +147,14 @@ function catalog(bool $withArchived = false): array
     $out = [];
     foreach (rows('products') as $p) {
         $cat = $cats[$p['category_id']] ?? null;
-        $archived = !empty($p['archived_at']) || !$cat || !empty($cat['archived_at']);
+        $archived = is_removed($p) || !$cat || is_removed($cat);
         if ($archived && !$withArchived) {
             continue;
         }
         $pid = (int) $p['product_id'];
         $p['category_name'] = $cat['category_name'] ?? '';
-        $p['is_archived'] = !empty($p['archived_at']);
-        $p['category_archived'] = !empty($cat['archived_at']);
+        $p['is_archived'] = is_removed($p);
+        $p['category_archived'] = is_removed($cat);
         $p['sizes'] = sort_by($sizes[$pid] ?? [], 'sort_order');
         $gs = [];
         foreach ($pag[$pid] ?? [] as $link) {
@@ -730,7 +730,7 @@ function inventory_overview(): array
     $soon = date('Y-m-d H:i:s', strtotime('+6 hours'));
     $byProduct = [];
     foreach (rows('inventory_batches') as $b) {
-        if (!empty($b['archived_at'])) {
+        if (is_removed($b)) {
             continue;
         }
         if ((int) $b['quantity_on_hand'] <= 0 && $b['created_at'] < date('Y-m-d H:i:s', strtotime('-2 days'))) {
@@ -788,7 +788,7 @@ function staff_members(bool $includeArchived = false): array
     $staffRole = (int) (row_by('roles', 'role_code', 'STAFF')['role_id'] ?? 2);
     $ids = [];
     foreach (rows('user_roles') as $ur) {
-        if ((int) $ur['role_id'] === $staffRole && empty($ur['archived_at'])) {
+        if ((int) $ur['role_id'] === $staffRole && !is_removed($ur)) {
             $ids[(int) $ur['user_id']] = true;
         }
     }
@@ -796,7 +796,7 @@ function staff_members(bool $includeArchived = false): array
     $batches = index_by(rows('scholar_batches'), 'batch_id');
     $out = [];
     foreach (rows('users') as $u) {
-        if (!isset($ids[(int) $u['user_id']]) || (!$includeArchived && !empty($u['archived_at']))) {
+        if (!isset($ids[(int) $u['user_id']]) || (!$includeArchived && is_removed($u))) {
             continue;
         }
         $s = $scholars[$u['user_id']] ?? null;
@@ -1121,7 +1121,7 @@ function carousel_slides(bool $withArchived = false, bool $visibleOnly = false):
     $cat = catalog();
     $out = [];
     foreach (rows('carousel_slides') as $s) {
-        if (!$withArchived && !empty($s['archived_at'])) {
+        if (!$withArchived && is_removed($s)) {
             continue;
         }
         if ($visibleOnly && !(int) $s['is_visible']) {
@@ -1413,7 +1413,7 @@ function users_full(): array
     foreach (rows('users') as $u) {
         $u['roles'] = [];
         foreach ($links[$u['user_id']] ?? [] as $l) {
-            if (empty($l['archived_at']) && isset($roles[$l['role_id']])) {
+            if (!is_removed($l) && isset($roles[$l['role_id']])) {
                 $u['roles'][] = $roles[$l['role_id']]['role_code'];
             }
         }

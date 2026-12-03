@@ -24,7 +24,7 @@
 .ai-msg ul { margin: 0; padding-left: 18px; }
 .ai-msg a { color: var(--rose-deep); font-weight: 600; }
 .ai-msg.is-bot { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); border-bottom-left-radius: 4px; color: var(--ink); }
-.ai-msg.is-user { align-self: flex-end; background: var(--rose); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.ai-msg.is-user { align-self: flex-end; background: var(--rose-strong); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
 .ai-msg.is-error { align-self: flex-start; background: var(--bad-soft); color: var(--bad); border-bottom-left-radius: 4px; }
 .ai-typing { display: inline-flex; gap: 4px; padding: 4px 0; }
 .ai-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); animation: ai-dot 1s infinite ease-in-out; }
@@ -40,7 +40,7 @@
 .ai-form { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 6px; background: var(--paper); }
 .ai-input { flex: 1; min-height: 40px; max-height: 120px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 12px; font: inherit; font-size: .92rem; resize: none; color: var(--ink); background: var(--paper); }
 .ai-input:focus { outline: none; border-color: var(--rose); box-shadow: var(--ring); }
-.ai-send { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--rose); color: #fff; cursor: pointer; }
+.ai-send { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--rose-strong); color: #fff; cursor: pointer; }
 .ai-send:hover { background: var(--rose-deep); }
 .ai-send:disabled { opacity: .5; cursor: default; }
 .ai-send svg { width: 18px; height: 18px; }
@@ -62,3 +62,6 @@ body:has(.ai) .toasts { bottom: 84px; }
 }
 @keyframes ai-pop { from { opacity: 0; transform: scale(.92) translateY(8px); } }
 @keyframes ai-msg { from { opacity: 0; transform: translateY(4px); } }
+.ai-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: var(--rose-strong); color: #fff; font-size: .66rem; font-weight: 800; letter-spacing: .04em; vertical-align: 2px; }
+.ai-human { color: var(--ink-2); font-size: .85rem; }
+.ai-human:empty { display: none; }

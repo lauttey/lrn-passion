@@ -88,7 +88,9 @@ def schema_sql():
             if c.fk and not (c.pk and t.pk_cols[0] == c.name) and (soft or not c.unique):
                 L.append(f"CREATE INDEX IX_{name}_{c.name} ON dbo.{name} ({c.name});")
         for u in live_uniques:
-            L.append(f"CREATE UNIQUE INDEX UX_{name}_{'_'.join(u)} ON dbo.{name} ({', '.join(u)}) WHERE archived_at IS NULL;")
+            # tables with deleted_at: archived rows still hold their name (they can be restored); deleted ones free it
+            cond = "deleted_at IS NULL" if any(c.name == "deleted_at" for c in t.cols) else "archived_at IS NULL"
+            L.append(f"CREATE UNIQUE INDEX UX_{name}_{'_'.join(u)} ON dbo.{name} ({', '.join(u)}) WHERE {cond};")
         for cols, where, unique in t.indexes:
             kind = "UNIQUE INDEX UX" if unique else "INDEX IX"
             w = f" WHERE {where}" if where else ""
@@ -117,10 +119,10 @@ SELECT p.product_id,
 FROM dbo.products AS p
 LEFT JOIN dbo.inventory_batches AS b
        ON b.product_id = p.product_id
-      AND b.archived_at IS NULL
+      AND b.archived_at IS NULL AND b.deleted_at IS NULL
       AND b.quantity_on_hand > 0
       AND b.expires_at > SYSDATETIME()
-WHERE p.archived_at IS NULL
+WHERE p.archived_at IS NULL AND p.deleted_at IS NULL
 GROUP BY p.product_id, p.product_name, p.stock_mode, p.is_available;
 GO
 
@@ -225,7 +227,8 @@ def dictionary_md(db):
          "Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0)` timestamps, "
          "`NVARCHAR` text (Filipino names and the peso sign need Unicode), money as `DECIMAL(10,2)`, flags as `BIT`. "
          "Status values are kept in CHECK constraints or the `order_statuses` lookup table. Nothing is ever deleted: "
-         "rows that can be removed have an `archived_at` column instead.", "",
+         "rows that can be removed have an `archived_at` column instead. Tables an admin manages also have `deleted_at`: "
+         "archived rows can be restored from Manage → Archive, deleted rows are hidden for good but kept as a record.", "",
          "## Contents", ""]
     for key, m in MODULES.items():
         names = [n for n, t in T.items() if t.module == key]
@@ -263,7 +266,9 @@ def dictionary_md(db):
                 L.append(f"| `{c.name}` | {c.type} | {'yes' if c.null else 'no'} | {'<br>'.join(key_)} | {'<br>'.join(rule)} | {c.desc} |")
             extra = []
             for u in t.uniques:
-                if archivable(t):
+                if any(c.name == "deleted_at" for c in t.cols):
+                    extra.append(f"Unique among rows not deleted (deleted_at IS NULL): ({', '.join(u)}); an archived row keeps its value until it is deleted")
+                elif archivable(t):
                     extra.append(f"Unique among rows in use (archived_at IS NULL): ({', '.join(u)}); re-adding after archiving adds a new row")
                 else:
                     extra.append(f"Unique together: ({', '.join(u)})")
