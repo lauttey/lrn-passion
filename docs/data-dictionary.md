@@ -21,8 +21,8 @@ Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0
 
 ### lrnpassion_users
 
-Every person with an account. Customers sign up themselves; admins create Staff and Admin accounts. One account can hold several roles (user_roles).  
-Demo rows: 28
+Every person with an account. Customers sign up themselves; admins create Staff, Supervisor and Admin accounts. One account can hold several roles (user_roles).  
+Demo rows: 29
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
@@ -42,21 +42,21 @@ Demo rows: 28
 
 ### lrnpassion_roles
 
-The three roles: Customer, Staff and Admin. The left-side navigation shows the pages of every role the user holds, and each page checks the role again on the server.  
-Demo rows: 3
+The four roles: Customer, Staff, Supervisor (runs the café day to day: today, analytics, order history, inventory, schedule and grades, home page, menu) and Admin (stations, users, settings, activity log). The left-side navigation shows the pages of every role the user holds, and each page checks the role again on the server.  
+Demo rows: 4
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `role_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
-| `role_code` | NVARCHAR(20) | no | UQ | IN (CUSTOMER, STAFF, ADMIN) | Code the PHP page guards check |
+| `role_code` | NVARCHAR(20) | no | UQ | IN (CUSTOMER, STAFF, ADMIN, SUPERVISOR) | Code the PHP page guards check |
 | `role_name` | NVARCHAR(50) | no |  |  | Name shown on screen |
 | `description` | NVARCHAR(255) | yes |  |  | What the role can do |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 
 ### lrnpassion_user_roles
 
-Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Admin.  
-Demo rows: 31
+Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Supervisor.  
+Demo rows: 32
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
@@ -103,7 +103,7 @@ Demo rows: 10
 | `training_start` | DATE | no |  |  | Personal start date |
 | `training_end` | DATE | no |  |  | Personal expected end date |
 | `training_status` | NVARCHAR(20) | no |  | DEFAULT 'IN_TRAINING'<br>IN (IN_TRAINING, ON_LEAVE, GRADUATED, DROPPED) | Current training status |
-| `remarks` | NVARCHAR(500) | yes |  |  | Notes from the trainers (admins) |
+| `remarks` | NVARCHAR(500) | yes |  |  | Notes from the trainer (supervisor) |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
@@ -112,7 +112,7 @@ Demo rows: 10
 
 ### lrnpassion_stations
 
-Work stations a staff member can cover in a day (Barista bar, Cashier, Oven, Dine-in service, Runner…). Shown as the day's roles on the schedule.  
+Work stations a staff member can cover in a day (Barista bar, Cashier, Oven, Dine-in service, Runner…). Shown as the day's roles on the schedule. Admins add, edit, reorder, archive and delete them on Manage → Stations.  
 Demo rows: 7
 
 | Column | Type | Null | Key | Default / rule | Description |
@@ -122,8 +122,9 @@ Demo rows: 7
 | `short_name` | NVARCHAR(12) | no |  |  | Short label for small schedule cells |
 | `color_hex` | NVARCHAR(7) | no |  |  | Chip color on the schedule |
 | `description` | NVARCHAR(255) | yes |  |  | What the station does |
-| `sort_order` | INT | no |  | DEFAULT 0 | Order shown |
-| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+| `sort_order` | INT | no |  | DEFAULT 0 | Order shown, and the order of the Automatic rotation |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
 
 ### lrnpassion_shifts
 
@@ -151,16 +152,19 @@ Demo rows: 360
 | `staff_id` | INT | no | FK → lrnpassion_users.user_id |  | Staff member on the schedule (a scholar or a trainer who also works shifts) |
 | `duty_date` | DATE | no |  |  | Day of the assignment |
 | `duty_type` | NVARCHAR(10) | no |  | DEFAULT 'WORK'<br>IN (WORK, LEAVE) | WORK = on shift, LEAVE = on leave (no grade) |
-| `shift_id` | INT | yes | FK → lrnpassion_shifts.shift_id |  | Shift worked (NULL on leave) |
+| `shift_id` | INT | yes | FK → lrnpassion_shifts.shift_id |  | Shift worked (NULL on leave, or for custom hours) |
+| `start_time` | TIME(0) | yes |  |  | Custom hours: start (only when no shift is picked) |
+| `end_time` | TIME(0) | yes |  |  | Custom hours: end (after start_time) |
+| `is_whole_day` | BIT | no |  | DEFAULT 0 | 1 = whole day: the café's opening to closing time on that date (start/end_time keep the hours when it was set) |
 | `notes` | NVARCHAR(255) | yes |  |  | Notes for the day or the leave reason |
-| `assigned_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who made the assignment |
+| `assigned_by` | INT | yes | FK → lrnpassion_users.user_id |  | Supervisor who made the assignment |
 | `is_automatic` | BIT | no |  | DEFAULT 0 | 1 = filled in by the day's Automatic option (next station in the rotation); 0 = set by hand |
 | `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
 
 - Unique among rows in use (archived_at IS NULL): (staff_id, duty_date); re-adding after archiving adds a new row
-- Check: `duty_type = 'LEAVE' OR shift_id IS NOT NULL`
+- Check: `duty_type = 'LEAVE' OR shift_id IS NOT NULL OR (start_time IS NOT NULL AND end_time IS NOT NULL AND end_time > start_time)`
 
 ### lrnpassion_duty_assignment_stations
 
@@ -178,19 +182,19 @@ Demo rows: 550
 
 ### lrnpassion_schedule_days
 
-Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand.  
+Days a supervisor set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand.  
 Demo rows: 0
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
 | `duty_date` | DATE | no | PK |  | The day |
 | `is_automatic` | BIT | no |  | DEFAULT 1 | 1 = Automatic is on for this day |
-| `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Admin who last switched it |
+| `updated_by` | INT | yes | FK → lrnpassion_users.user_id |  | Supervisor who last switched it |
 | `updated_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it was last switched |
 
 ### lrnpassion_duty_grades
 
-The daily 0–100 grade an admin gives a staff member once their shift has ended. Days on leave are not graded.  
+The daily 0–100 grade a supervisor gives a staff member once their shift has ended. Days on leave are not graded.  
 Demo rows: 272
 
 | Column | Type | Null | Key | Default / rule | Description |
@@ -199,7 +203,7 @@ Demo rows: 272
 | `assignment_id` | INT | no | FK → lrnpassion_duty_assignments.assignment_id<br>UQ |  | The shift graded (one grade per shift) |
 | `grade` | TINYINT | no |  |  | 0 to 100 |
 | `remarks` | NVARCHAR(500) | yes |  |  | Feedback for the scholar |
-| `graded_by` | INT | no | FK → lrnpassion_users.user_id |  | Admin (trainer) who graded |
+| `graded_by` | INT | no | FK → lrnpassion_users.user_id |  | Supervisor (trainer) who graded |
 | `graded_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the grade was given |
 | `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
 

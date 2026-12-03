@@ -3,7 +3,7 @@
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
-    api_require_role('ADMIN');
+    api_require_role('SUPERVISOR');
     switch ($in['action'] ?? '') {
         case 'save_category':
             return save_category($in);

@@ -59,7 +59,7 @@ def rid(prefix, n=24):
 
 
 # ───────────────────────── users & roles ─────────────────────────
-CUSTOMER, STAFF, ADMIN = 1, 2, 3
+CUSTOMER, STAFF, ADMIN, SUPERVISOR = 1, 2, 3, 4
 # id, first, last, email, phone, status, created, created_by, roles, archived
 USERS = [
     (1, "Miguel", "Lorenzo", "superadmin@passion.test", "0917 555 0101", "ACTIVE", "2026-01-12", None, [ADMIN]),
@@ -109,7 +109,8 @@ def uname(uid):
 
 ROLES = [(CUSTOMER, "CUSTOMER", "Customer", "Orders from the menu, follows their orders and chats with the café about them."),
          (STAFF, "STAFF", "Staff", "Works the counter: incoming orders, POS, inventory batches and the café schedule."),
-         (ADMIN, "ADMIN", "Admin", "Runs Passion: analytics, schedule and grades, home page, menu, users and settings.")]
+         (ADMIN, "ADMIN", "Admin", "Sets Passion up: stations, user accounts, settings and the activity log."),
+         (SUPERVISOR, "SUPERVISOR", "Supervisor", "Runs the café day to day: today, analytics, order history, inventory, schedule and grades, home page, menu and the archive.")]
 for r in ROLES:
     row("roles", role_id=r[0], role_code=r[1], role_name=r[2], description=r[3], created_at=dt.datetime(2026, 1, 12, 8, 0))
 for uid, fn, ln, em, ph, st, cr, by, roles in USERS:
@@ -1256,6 +1257,15 @@ for o in ORDERS[-30:]:
 audit.sort(key=lambda r: r["created_at"])
 for i, a in enumerate(audit, start=1):
     row("audit_logs", audit_id=i, **a)
+
+# ───────────────────────── the supervisor ─────────────────────────
+# Added last, so every row generated above (and the random choices behind it) stays the same. Teresa runs the café day
+# to day; the older admin accounts only set Passion up (stations, users, settings, activity log).
+SUPERVISOR_ID = max(U) + 1
+U[SUPERVISOR_ID] = row("users", user_id=SUPERVISOR_ID, first_name="Teresa", last_name="Valdez", email="supervisor@passion.test",
+                       contact_number="0917 555 0105", password_hash=PWD, account_status="ACTIVE", created_by=1,
+                       last_login_at=NOW - dt.timedelta(hours=2), created_at=dt.datetime(2026, 11, 2, 9, 0), updated_at=None, archived_at=None)
+row("user_roles", user_id=SUPERVISOR_ID, role_id=SUPERVISOR, assigned_by=1, assigned_at=dt.datetime(2026, 11, 2, 9, 0), archived_at=None)
 
 # ───────────────────────── output ─────────────────────────
 from model import T as MODEL

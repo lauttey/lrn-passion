@@ -5,16 +5,19 @@
  * - Read only. Every tool here just reads (through the same query functions the pages use) and returns a
  *   small, trimmed answer. Nothing here creates, changes or deletes anything; there is no Store::transaction,
  *   no insert/update and no SQL. The AI never sees the database, table names or connection settings.
- * - Role based. Each tool lists the roles that may use it. The AI is told about every tool (so it can pick the
- *   right one), but assistant_run_tool() checks the person's roles before running it. When they may not use it,
+ * - Role based. Each tool lists the roles that may use it. The AI is sent only the tools of the person's roles
+ *   (assistant_tool_specs()), and assistant_run_tool() checks the roles again before running one. When they may not use it,
  *   the tool doesn't run and the answer is a fixed "You need to be … to see …; I can still help you with …"
  *   (assistant_denied()). An account with several roles gets the tools of all of them.
  *     GUEST     everyone, signed in or not
- *     CUSTOMER  the customer's own orders, favorites and notifications
- *     STAFF     the order queue, any order by number, stock, their own schedule and grades
- *     ADMIN     sales, order history, staff, schedules and grades of anyone, stock movements, accounts
- *   A tool lists every role that may use it, e.g. ['STAFF', 'ADMIN'] for the order queue and stock, which both
- *   staff and admins see in the app; ['STAFF'] alone for "my schedule" (admins have no duties of their own).
+ *     CUSTOMER  the customer's own orders, chats, usual orders, favorites and notifications
+ *     STAFF       the order queue, customer chats, any order by number, stock and expiring batches, stations, who is
+ *                 on duty today, their own schedule and grades
+ *     SUPERVISOR  the same café-floor tools as staff, plus sales, product performance, customer numbers, order history,
+ *                 schedules and grades of anyone, the grading queue, stock movements, archived menu and home page items
+ *     ADMIN       stations, the staff list, the opening calendar, the activity log, accounts, archived stations and accounts
+ *   A tool lists every role that may use it, e.g. ['STAFF', 'SUPERVISOR'] for the order queue and stock, which both
+ *   see in the app; ['STAFF'] alone for "my schedule" (supervisors and admins have no duties of their own).
  * - Privacy. Answers only carry the fields listed in each tool (never password hashes, payment provider ids,
  *   map coordinates or other people's details unless the role is meant to see them).
  *
@@ -28,7 +31,7 @@ function assistant_roles(?array $me): array
     $roles = ['GUEST'];
     if ($me) {
         $codes = user_role_codes((int) $me['user_id']);
-        foreach (['CUSTOMER', 'STAFF', 'ADMIN'] as $r) {
+        foreach (['CUSTOMER', 'STAFF', 'SUPERVISOR', 'ADMIN'] as $r) {
             if (in_array($r, $codes, true)) {
                 $roles[] = $r;
             }
@@ -52,35 +55,47 @@ function assistant_tools(): array
         // ───────────────────────────── everyone ─────────────────────────────
         'cafe_info' => [
             'roles' => ['GUEST'],
-            'description' => 'The café\'s details: name, what it is, address, phone, e-mail, social links, how to order, payment options and delivery areas, fees and minimum order.',
+            'description' => 'Café details: address, phone, e-mail, socials, how to order, payment options, delivery areas and fees.',
             'params' => [],
             'run' => fn () => at_cafe_info(),
         ],
         'opening_hours' => [
             'roles' => ['GUEST'],
-            'description' => 'Whether the café is open right now, its usual hours, and the hours of each day from a start date (closed days, half days and the reason).',
-            'params' => ['from_date' => $str('First day to list, YYYY-MM-DD (default today)'), 'days' => $int('How many days to list, 1-31 (default 7)')],
+            'description' => 'Open now? Usual hours, and each day\'s hours from a date (closed days, half days, reasons).',
+            'params' => ['from_date' => $str('First day, YYYY-MM-DD (default today)'), 'days' => $int('1-31 (default 7)')],
             'run' => fn ($a) => at_opening_hours($a),
         ],
         'menu' => [
             'roles' => ['GUEST'],
-            'description' => 'Anything about the products on the menu: prices, descriptions, sizes, add-on options, freshness / shelf life / expiration (how long a baked item stays good after baking, made to order or baked in batches, baking time) and whether each is available right now. Search by name or category for full details.',
-            'params' => ['category' => $str('Category name, e.g. Breads, Coffee (optional)'), 'search' => $str('Word to look for, e.g. croissant (optional)'),
-                'available_only' => $bool('Only products that can be ordered right now')],
+            'description' => 'Menu products: price, description, sizes, add-ons, freshness/shelf life, bake time, available now. Search a name or category for full details.',
+            'params' => ['category' => $str('e.g. Breads, Coffee'), 'search' => $str('e.g. croissant'),
+                'available_only' => $bool('Only what can be ordered now')],
             'run' => fn ($a) => at_menu($a),
         ],
         'events' => [
             'roles' => ['GUEST'],
-            'description' => 'Upcoming events and news shown on the website.',
+            'description' => 'Upcoming events and news.',
             'params' => [],
             'run' => fn () => at_events(),
+        ],
+        'delivery_check' => [
+            'roles' => ['GUEST'],
+            'description' => 'Does the café deliver to a place (a Pampanga town or a La Rose Noire building), with fee and minimum order. No place: every area.',
+            'params' => ['place' => $str('Town, barangay or LRN building, e.g. Mabalacat, LRN 2')],
+            'run' => fn ($a) => at_delivery_check($a),
+        ],
+        'order_estimate' => [
+            'roles' => ['GUEST'],
+            'description' => 'How soon products can be had now (ready, baked from frozen + minutes, made to order, unavailable), open now or next opening, ordering ahead.',
+            'params' => ['products' => $str('Product names, comma-separated, e.g. croissant, latte')],
+            'run' => fn ($a) => at_order_estimate($a),
         ],
 
         // ───────────────────────────── anyone signed in ─────────────────────────────
         'my_account' => [
             'topic' => 'your account details',
-            'roles' => ['CUSTOMER', 'STAFF', 'ADMIN'],
-            'description' => 'The signed-in person\'s OWN account: name, e-mail, phone, roles, member since, last sign-in, and their scholar details if they are staff. Use for "what\'s my name / e-mail / role".',
+            'roles' => ['CUSTOMER', 'STAFF', 'SUPERVISOR', 'ADMIN'],
+            'description' => 'The person\'s OWN account: name, e-mail, phone, roles, sign-ins, scholar details.',
             'params' => [],
             'run' => fn ($a, $me) => at_my_account($me),
         ],
@@ -89,145 +104,241 @@ function assistant_tools(): array
         'my_orders' => [
             'topic' => 'your orders',
             'roles' => ['CUSTOMER'],
-            'description' => 'The signed-in customer\'s own orders, newest first, with status, type, total and items.',
-            'params' => ['which' => $str('ongoing, past or all (default all)', ['enum' => ['ongoing', 'past', 'all']]), 'limit' => $int('How many, 1-20 (default 5)')],
+            'description' => 'The customer\'s own orders, newest first: status, type, total, items.',
+            'params' => ['which' => $str('ongoing, past or all (default all)', ['enum' => ['ongoing', 'past', 'all']]), 'limit' => $int('1-20 (default 5)')],
             'run' => fn ($a, $me) => at_my_orders($a, $me),
         ],
         'my_order' => [
             'topic' => 'order details',
             'roles' => ['CUSTOMER'],
-            'description' => 'Details of one of the customer\'s own orders by order number: progress steps with times, items, delivery and payment.',
-            'params' => ['order_number' => $str('Order number, e.g. PSN-261202-0014 (the last digits are enough)')],
+            'description' => 'One of the customer\'s own orders by number: progress with times, items, delivery, payment.',
+            'params' => ['order_number' => $str('e.g. PSN-261202-0014; the last digits are enough')],
             'required' => ['order_number'],
             'run' => fn ($a, $me) => at_my_order($a, $me),
         ],
         'my_favorites' => [
             'topic' => 'your favorites',
             'roles' => ['CUSTOMER'],
-            'description' => 'Products the customer starred as favorites, with price and availability now.',
+            'description' => 'The customer\'s starred products, with price and availability.',
             'params' => [],
             'run' => fn ($a, $me) => at_my_favorites($me),
+        ],
+        'my_order_chat' => [
+            'topic' => 'your chats with the café',
+            'roles' => ['CUSTOMER'],
+            'description' => 'The customer\'s chats with staff on their orders: unread replies and latest messages; with an order number, that chat.',
+            'params' => ['order_number' => $str('Order number or its last digits')],
+            'run' => fn ($a, $me) => at_my_order_chat($a, $me),
+        ],
+        'reorder_suggestions' => [
+            'topic' => 'what you usually order',
+            'roles' => ['CUSTOMER'],
+            'description' => 'The customer\'s usual orders: most-ordered products, last order, and what is available today.',
+            'params' => [],
+            'run' => fn ($a, $me) => at_reorder_suggestions($me),
         ],
         'my_notifications' => [
             'topic' => 'your notifications',
             'roles' => ['CUSTOMER'],
-            'description' => 'The customer\'s latest notifications (order updates, messages).',
-            'params' => ['limit' => $int('How many, 1-15 (default 8)')],
+            'description' => 'The customer\'s latest notifications.',
+            'params' => ['limit' => $int('1-15 (default 8)')],
             'run' => fn ($a, $me) => at_my_notifications($a, $me),
         ],
 
         // ───────────────────────────── staff (and admins) ─────────────────────────────
         'order_queue' => [
             'topic' => 'the live order board',
-            'roles' => ['STAFF', 'ADMIN'],
-            'description' => 'The live order board: orders waiting, being prepared and ready, with items, type and minutes since placed; plus how many were finished today.',
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Live order board: waiting, preparing and ready orders (items, type, minutes waiting); finished today.',
             'params' => [],
             'run' => fn ($a, $me) => at_order_queue($me),
         ],
         'find_order' => [
             'topic' => 'other people\'s orders',
-            'roles' => ['STAFF', 'ADMIN'],
-            'description' => 'Any order by order number (online or POS): customer name and contact number, items, status steps, delivery and payment.',
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Any order by number: customer, contact number, items, status steps, delivery, payment.',
             'params' => ['order_number' => $str('Order number or its last digits')],
             'required' => ['order_number'],
             'run' => fn ($a) => at_find_order($a),
         ],
         'stock' => [
             'topic' => 'stock levels',
-            'roles' => ['STAFF', 'ADMIN'],
-            'description' => 'Staff-only inventory: exact ready and frozen piece counts, low stock, and the expiry time of specific batches. For general product questions (price, freshness, availability) use menu instead.',
-            'params' => ['search' => $str('Word in the product name (optional)'), 'only_low_or_expiring' => $bool('Only products that are low, sold out or have batches expiring soon')],
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Exact ready and frozen piece counts, low stock, batch expiry times. For price or availability use menu.',
+            'params' => ['search' => $str('Word in the product name'), 'only_low_or_expiring' => $bool('Only low, sold out or expiring')],
             'run' => fn ($a) => at_stock($a),
             // someone who may not see stock still gets the public product facts (shelf life, availability)
             'public_fallback' => fn ($a) => at_menu(['search' => (string) ($a['search'] ?? '')]),
         ],
+        'on_duty_today' => [
+            'topic' => 'who is on duty today',
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Who works today, by shift: stations, on shift now, on leave, on the Runner station.',
+            'params' => [],
+            'run' => fn ($a, $me) => at_on_duty_today($me),
+        ],
+        'unread_chats' => [
+            'topic' => 'customer chats',
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Customer chats waiting for a staff reply (last 7 days), open orders first, with unread counts.',
+            'params' => [],
+            'run' => fn ($a, $me) => at_unread_chats($me),
+        ],
+        'expiring_soon' => [
+            'topic' => 'batches expiring soon',
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'Batches expiring within N hours, expired pieces to write off, what to bake from frozen.',
+            'params' => ['hours' => $int('1-48 (default 6)')],
+            'run' => fn ($a) => at_expiring_soon($a),
+        ],
+        'stations' => [
+            'topic' => 'the stations',
+            'roles' => ['STAFF', 'SUPERVISOR', 'ADMIN'],
+            'description' => 'Work stations in rotation order with how many shifts use each; with a date, who covered each station.',
+            'params' => ['station' => $str('Name or short label, e.g. Runner'), 'date' => $str('YYYY-MM-DD')],
+            'run' => fn ($a, $me) => at_stations($a, $me),
+        ],
         'my_schedule' => [
             'topic' => 'your own duty schedule (admins: ask for the staff schedule)',
             'roles' => ['STAFF'],
-            'description' => 'The signed-in staff member\'s own duties for a week: dates, shift, stations and grade.',
+            'description' => 'The staff member\'s own duties for a week: shift, stations, grade.',
             'params' => ['week_of' => $str('Any date in the week, YYYY-MM-DD (default this week)')],
             'run' => fn ($a, $me) => at_schedule($a, (int) $me['user_id'], (int) $me['user_id']),
         ],
         'my_grades' => [
             'topic' => 'your own duty grades (admins: ask for a staff member\'s grades)',
             'roles' => ['STAFF'],
-            'description' => 'The signed-in staff member\'s own grade summary: average, highest, lowest, by month, station and shift, and recent grades.',
-            'params' => ['month' => $str('Only this month, YYYY-MM (optional)'), 'from_date' => $str('Range start YYYY-MM-DD (optional)'), 'to_date' => $str('Range end YYYY-MM-DD (optional)')],
+            'description' => 'The staff member\'s own grade summary: average, highest, lowest, by month, station and shift, recent grades.',
+            'params' => ['month' => $str('YYYY-MM'), 'from_date' => $str('YYYY-MM-DD'), 'to_date' => $str('YYYY-MM-DD')],
             'run' => fn ($a, $me) => at_grade_summary((int) $me['user_id'], $a),
         ],
 
         // ───────────────────────────── admins ─────────────────────────────
         'sales_summary' => [
             'topic' => 'sales numbers',
-            'roles' => ['ADMIN'],
-            'description' => 'Café numbers for the last N days (today included): revenue, orders, cancelled, average order, compared with the N days before; by type, channel, payment method and hour; top products; wasted pieces; ratings; and every staff member\'s average grade (use this to compare or rank staff).',
-            'params' => ['days' => $int('Number of days, 1-365 (default 7)')],
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Café numbers for the last N days vs the N before: revenue, orders, cancelled, by type, channel, payment and hour, top products, waste, ratings, staff grade averages.',
+            'params' => ['days' => $int('1-365 (default 7)')],
             'run' => fn ($a) => at_sales_summary($a),
         ],
         'order_history' => [
             'topic' => 'the order history',
-            'roles' => ['ADMIN'],
-            'description' => 'Finished orders (complete, rated, cancelled) with filters, newest first, and their total sales.',
-            'params' => ['from_date' => $str('YYYY-MM-DD (optional)'), 'to_date' => $str('YYYY-MM-DD (optional)'),
-                'status' => $str('DONE or CANCELLED (optional)', ['enum' => ['DONE', 'CANCELLED']]),
-                'type' => $str('DELIVERY, PICKUP or DINE_IN (optional)', ['enum' => ['DELIVERY', 'PICKUP', 'DINE_IN']]),
-                'source' => $str('ONLINE or POS (optional)', ['enum' => ['ONLINE', 'POS']]),
-                'search' => $str('Order number, customer name or phone (optional)'), 'limit' => $int('How many to list, 1-30 (default 10)')],
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Finished and cancelled orders with filters, newest first, and their total sales.',
+            'params' => ['from_date' => $str('YYYY-MM-DD'), 'to_date' => $str('YYYY-MM-DD'),
+                'status' => $str('DONE or CANCELLED', ['enum' => ['DONE', 'CANCELLED']]),
+                'type' => $str('DELIVERY, PICKUP or DINE_IN', ['enum' => ['DELIVERY', 'PICKUP', 'DINE_IN']]),
+                'source' => $str('ONLINE or POS', ['enum' => ['ONLINE', 'POS']]),
+                'search' => $str('Order number, customer name or phone'), 'limit' => $int('1-30 (default 10)')],
             'run' => fn ($a) => at_order_history($a),
         ],
         'staff_ranking' => [
             'topic' => 'staff grades',
-            'roles' => ['ADMIN'],
-            'description' => 'Every staff member\'s average duty grade over the last N days, best first. Use for "who has the best/lowest grades".',
-            'params' => ['days' => $int('Number of days, 1-365 (default 30)')],
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Staff ranked by average duty grade over the last N days, best first.',
+            'params' => ['days' => $int('1-365 (default 30)')],
             'run' => fn ($a) => at_staff_ranking($a),
         ],
         'staff_list' => [
             'topic' => 'the staff list',
-            'roles' => ['STAFF', 'ADMIN'],
-            'description' => 'Who the staff members (scholars) are: names and batch. Admins also get scholar number, training status and dates, and account status. Use for "who are the other staff / who works here".',
+            'roles' => ['STAFF', 'SUPERVISOR', 'ADMIN'],
+            'description' => 'Who the staff (scholars) are: names and batch; admins also get scholar number, training and account status.',
             'params' => [],
-            'run' => fn ($a, $me) => at_staff_list(has_role('ADMIN', $me)),
+            'run' => fn ($a, $me) => at_staff_list(has_role('SUPERVISOR', $me) || has_role('ADMIN', $me)),
         ],
         'staff_schedule' => [
             'topic' => 'the staff schedule',
-            'roles' => ['STAFF', 'ADMIN'],
-            'description' => 'The café duty schedule of a week, for all staff or one person: who works which day, shift and stations (like the Café schedule page). Grades: admins see everyone\'s; staff only their own.',
-            'params' => ['week_of' => $str('Any date in the week, YYYY-MM-DD (default this week)'), 'name' => $str('Staff name or part of it (optional)')],
+            'roles' => ['STAFF', 'SUPERVISOR'],
+            'description' => 'A week\'s duty schedule, all staff or one: day, shift, stations. Grades: admins see all, staff only their own.',
+            'params' => ['week_of' => $str('Any date in the week, YYYY-MM-DD (default this week)'), 'name' => $str('Staff name or part of it')],
             'run' => fn ($a, $me) => at_staff_schedule($a, $me),
         ],
         'staff_grades' => [
             'topic' => 'staff grades',
-            'roles' => ['ADMIN'],
-            'description' => 'A staff member\'s grade summary by name: average, highest, lowest, compared with the café average, by month, station and shift, recent grades.',
-            'params' => ['name' => $str('Staff name or part of it'), 'month' => $str('Only this month, YYYY-MM (optional)'),
-                'from_date' => $str('Range start YYYY-MM-DD (optional)'), 'to_date' => $str('Range end YYYY-MM-DD (optional)')],
+            'roles' => ['SUPERVISOR'],
+            'description' => 'One staff member\'s grade summary by name, compared with the café average.',
+            'params' => ['name' => $str('Staff name or part of it'), 'month' => $str('YYYY-MM'),
+                'from_date' => $str('YYYY-MM-DD'), 'to_date' => $str('YYYY-MM-DD')],
             'required' => ['name'],
             'run' => fn ($a) => at_staff_grades($a),
         ],
         'stock_movements' => [
             'topic' => 'stock movements',
-            'roles' => ['ADMIN'],
-            'description' => 'Latest stock movements (baked, sold, moved, wasted, adjusted) with who did it.',
-            'params' => ['search' => $str('Word in the product name (optional)'), 'limit' => $int('How many, 1-40 (default 15)')],
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Latest stock movements (baked, sold, wasted, adjusted…) and who did them.',
+            'params' => ['search' => $str('Word in the product name'), 'limit' => $int('1-40 (default 15)')],
             'run' => fn ($a) => at_stock_movements($a),
+        ],
+        'grading_queue' => [
+            'topic' => 'shifts to grade',
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Finished shifts of the last 4 weeks still without a grade, oldest first.',
+            'params' => ['name' => $str('Staff name or part of it'), 'limit' => $int('1-40 (default 15)')],
+            'run' => fn ($a) => at_grading_queue($a),
+        ],
+        'activity_log' => [
+            'topic' => 'the activity log',
+            'roles' => ['ADMIN'],
+            'description' => 'Who changed what and when (added, edited, archived, deleted, graded, signed in), newest first.',
+            'params' => ['search' => $str('Words in the entry, e.g. Runner'), 'person' => $str('Who did it'),
+                'module' => $str('e.g. Menu, Schedule, Users, Settings, Home page'),
+                'action' => $str('Kind of change', ['enum' => ['CREATE', 'UPDATE', 'ARCHIVE', 'RESTORE', 'DELETE', 'GRADE', 'LOGIN']]),
+                'from_date' => $str('YYYY-MM-DD'), 'to_date' => $str('YYYY-MM-DD'), 'limit' => $int('1-40 (default 15)')],
+            'run' => fn ($a) => at_activity_log($a),
+        ],
+        'archive_contents' => [
+            'topic' => 'the Archive',
+            'roles' => ['SUPERVISOR', 'ADMIN'],
+            'description' => 'What is in Archive (products, categories, add-on groups, stations, accounts, home page parts), archived when and by whom.',
+            'params' => ['kind' => $str('Menu, Schedule, Accounts or Home page'), 'search' => $str('Word in the name')],
+            'run' => fn ($a, $me) => at_archive_contents($a, $me),
+        ],
+        'product_performance' => [
+            'topic' => 'product performance',
+            'roles' => ['SUPERVISOR'],
+            'description' => 'One product over the last N days vs the N before: pieces, revenue, orders, by channel and type, best days, waste, ratings, stock now.',
+            'params' => ['product' => $str('Product name or part of it'), 'days' => $int('1-365 (default 30)')],
+            'required' => ['product'],
+            'run' => fn ($a) => at_product_performance($a),
+        ],
+        'closed_days' => [
+            'topic' => 'the opening calendar',
+            'roles' => ['ADMIN'],
+            'description' => 'Opening calendar: usual days and hours, and special days (closed, half day, extra open) with reason, customer note, who set it.',
+            'params' => ['from_date' => $str('YYYY-MM-DD (default today)'), 'days' => $int('How many days ahead, 1-365 (default 60)')],
+            'run' => fn ($a) => at_closed_days($a),
+        ],
+        'customer_insights' => [
+            'topic' => 'customer numbers',
+            'roles' => ['SUPERVISOR'],
+            'description' => 'Customers over the last N days: new vs returning, repeat rate, top spenders, channels, cancellations, ratings.',
+            'params' => ['days' => $int('1-365 (default 30)')],
+            'run' => fn ($a) => at_customer_insights($a),
         ],
         'find_account' => [
             'topic' => 'user accounts',
             'roles' => ['ADMIN'],
-            'description' => 'Admin only: look up OTHER people\'s accounts by name or e-mail: name, e-mail, roles, status and last sign-in (no passwords). For the person\'s own account use my_account.',
-            'params' => ['search' => $str('Name or e-mail (part is enough)')],
+            'description' => 'Look up OTHER people\'s accounts by name or e-mail: roles, status, last sign-in. Own account: my_account.',
+            'params' => ['search' => $str('Name or e-mail, part is enough')],
             'required' => ['search'],
             'run' => fn ($a) => at_find_account($a),
         ],
     ];
 }
 
-/** Every tool, in the format Groq expects (the role check happens when one runs). */
-function assistant_tool_specs(): array
+/**
+ * The tools this person may use, in the format Groq expects. Only these are sent: a guest gets 6 instead of
+ * every tool, which keeps each call small (Groq's free plan counts tokens per minute). The roles are checked
+ * again when a tool runs, so a tool the AI names anyway is still refused.
+ */
+function assistant_tool_specs(?array $me = null): array
 {
+    $roles = assistant_roles($me);
     $out = [];
     foreach (assistant_tools() as $name => $t) {
+        if (!array_intersect($t['roles'], $roles)) {
+            continue;
+        }
         $params = ['type' => 'object', 'properties' => $t['params'] ?: new stdClass()];
         if (!empty($t['required'])) {
             $params['required'] = $t['required'];
@@ -274,7 +385,7 @@ function assistant_run_tool(string $name, array $args, ?array $me): array
 /** The fixed answer when a tool needs a role the person doesn't have. */
 function assistant_denied(array $tool, ?array $me): string
 {
-    $names = array_map(fn ($r) => ['CUSTOMER' => 'a customer', 'STAFF' => 'staff', 'ADMIN' => 'an admin'][$r] ?? strtolower($r), $tool['roles']);
+    $names = array_map(fn ($r) => ['CUSTOMER' => 'a customer', 'STAFF' => 'staff', 'SUPERVISOR' => 'a supervisor', 'ADMIN' => 'an admin'][$r] ?? strtolower($r), $tool['roles']);
     $as = count($tool['roles']) >= 3 ? '' : ' as ' . implode(' or ', $names);   // any account at all: just "signed in"
     $msg = 'You need to be signed in' . $as . ' to see ' . ($tool['topic'] ?? 'that') . '.';
     if (!$me) {
@@ -283,25 +394,52 @@ function assistant_denied(array $tool, ?array $me): string
     return $msg . ' I can still help you with ' . assistant_can_help($me) . '.';
 }
 
+/**
+ * What needs a role this person doesn't have, grouped by that role, for the AI's instructions:
+ * "an admin: sales numbers, the activity log…". Those tools are not sent, so this is how the AI knows to say
+ * "you need to be signed in as …" instead of guessing. Empty when the person can use every tool.
+ */
+function assistant_other_roles_text(?array $me): string
+{
+    $roles = assistant_roles($me);
+    $groups = [];
+    foreach (assistant_tools() as $t) {
+        if (array_intersect($t['roles'], $roles) || empty($t['topic'])) {
+            continue;
+        }
+        $names = array_map(fn ($r) => ['CUSTOMER' => 'a customer', 'STAFF' => 'staff', 'SUPERVISOR' => 'a supervisor', 'ADMIN' => 'an admin'][$r] ?? strtolower($r), $t['roles']);
+        $who = count($t['roles']) >= 3 ? 'any account' : implode(' or ', $names);
+        $groups[$who][preg_replace('/\s*\(.*\)$/', '', $t['topic'])] = true;
+    }
+    $parts = [];
+    foreach ($groups as $who => $topics) {
+        $parts[] = $who . ': ' . implode(', ', array_keys($topics));
+    }
+    return implode('; ', $parts);
+}
+
 /** What this person can ask about, in words. */
 function assistant_can_help(?array $me): string
 {
     $roles = assistant_roles($me);
-    $can = ['the menu and prices', 'what\'s available today', 'opening hours', 'delivery', 'events'];
+    $can = ['the menu and prices', 'what\'s available today and how long it takes', 'opening hours', 'where the café delivers', 'events'];
     if ($me) {
         $can[] = 'your account details';
     }
     if (in_array('CUSTOMER', $roles, true)) {
-        $can[] = 'your orders, favorites and notifications';
+        $can[] = 'your orders, chats with the café, usual orders, favorites and notifications';
     }
-    if (array_intersect(['STAFF', 'ADMIN'], $roles)) {
-        $can[] = 'the order board, any order by number, stock, and who is on the staff schedule';
+    if (array_intersect(['STAFF', 'SUPERVISOR'], $roles)) {
+        $can[] = 'the order board, customer chats waiting for a reply, any order by number, stock and what expires soon, stations, and who is on duty';
     }
     if (in_array('STAFF', $roles, true)) {
         $can[] = 'your schedule and grades';
     }
+    if (in_array('SUPERVISOR', $roles, true)) {
+        $can[] = 'sales, product performance, customer numbers, order history, staff schedules and grades, shifts to grade, stock movements, and archived menu and home page items';
+    }
     if (in_array('ADMIN', $roles, true)) {
-        $can[] = 'sales, order history, staff schedules and grades, stock movements and accounts';
+        $can[] = 'the stations, the staff list, the opening calendar, the activity log, accounts, and archived stations and accounts';
     }
     $last = array_pop($can);
     return implode(', ', $can) . ($can ? ', and ' : '') . $last;
@@ -779,7 +917,7 @@ function at_staff_list(bool $admin): array
 
 function at_staff_schedule(array $a, array $me): array
 {
-    $gradesOf = has_role('ADMIN', $me) ? null : (int) $me['user_id'];
+    $gradesOf = has_role('SUPERVISOR', $me) ? null : (int) $me['user_id'];
     if (trim((string) ($a['name'] ?? '')) === '') {
         return at_schedule($a, null, $gradesOf);
     }
@@ -826,4 +964,654 @@ function at_find_account(array $a): array
         'status' => is_removed($u) ? 'Deleted' : ucfirst(strtolower($u['account_status'])),
         'last_sign_in' => at_time($u['last_login_at'] ?? null) ?? 'never',
     ], array_slice(array_values($hits), 0, 10)), 'matches' => count($hits)];
+}
+
+// ───────────────────────────── more tools (all read only) ─────────────────────────────
+
+/** "6:00 AM–2:00 PM" for a shift row (or the custom hours of a duty). */
+function at_shift_text(?array $shift): ?string
+{
+    if (!$shift || empty($shift['start_time']) || empty($shift['end_time'])) {
+        return null;
+    }
+    return trim(($shift['shift_name'] ?? '') . ' ' . date('g:i A', strtotime($shift['start_time'])) . '–' . date('g:i A', strtotime($shift['end_time'])));
+}
+
+/** Short message text for answers. */
+function at_snippet(?string $text, int $max = 160): string
+{
+    $t = trim(preg_replace('/\s+/u', ' ', (string) $text));
+    return mb_strlen($t) > $max ? mb_substr($t, 0, $max - 1) . '…' : $t;
+}
+
+/** Products on today's menu matching any of the comma-separated words. */
+function at_products_matching(string $words): array
+{
+    $terms = array_values(array_filter(array_map(fn ($w) => mb_strtolower(trim($w)), preg_split('/[,;\/]+|\band\b/u', $words))));
+    $out = [];
+    foreach (catalog() as $p) {
+        $hay = mb_strtolower($p['product_name'] . ' ' . $p['category_name']);
+        foreach ($terms as $t) {
+            if ($t !== '' && str_contains($hay, $t)) {
+                $out[(int) $p['product_id']] = $p;
+                break;
+            }
+        }
+    }
+    return array_values($out);
+}
+
+/** Dates as [start, end, previous start] for "the last N days" (today included). */
+function at_window(int $days): array
+{
+    $end = today();
+    $start = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
+    return [$start, $end, date('Y-m-d', strtotime("$start -$days days"))];
+}
+
+// ── everyone ──
+
+function at_delivery_check(array $a): array
+{
+    $lrnOn = (int) setting('delivery_lrn_enabled', 1) === 1;
+    $outOn = (int) setting('delivery_outside_enabled', 1) === 1;
+    $lrnFee = (float) setting('delivery_fee_lrn', 0);
+    $outFee = (float) setting('delivery_fee_outside', 49);
+    $outMin = (float) setting('delivery_min_outside', 0);
+    $buildings = sort_by(live_rows('lrn_buildings'), 'sort_order');
+    $towns = array_keys(pampanga_places());
+    $inside = fn (string $where) => $lrnOn
+        ? ['delivers' => true, 'area' => 'Inside the La Rose Noire compound', 'where' => $where, 'fee' => $lrnFee, 'fee_text' => $lrnFee > 0 ? money($lrnFee) : 'Free',
+            'how' => 'At checkout choose Delivery, then Inside La Rose Noire: pick the building on the map, then the room, and type the department.']
+        : ['delivers' => false, 'area' => 'Inside the La Rose Noire compound', 'where' => $where, 'why' => 'Delivery inside the compound is switched off right now. Pick up or dine in instead.'];
+    $outside = fn (string $town) => $outOn
+        ? ['delivers' => true, 'area' => 'Pampanga', 'where' => $town, 'fee' => $outFee, 'fee_text' => money($outFee), 'minimum_order' => $outMin > 0 ? money($outMin) : 'none',
+            'how' => 'At checkout choose Delivery, then Pampanga: pin the exact spot on the map (or pick the town) and type the house number, street and a landmark.']
+        : ['delivers' => false, 'area' => 'Pampanga', 'where' => $town, 'why' => 'Delivery around Pampanga is switched off right now. Pick up or dine in instead.'];
+
+    $q = mb_strtolower(trim((string) ($a['place'] ?? '')));
+    if ($q === '') {
+        return [
+            'inside_la_rose_noire' => $lrnOn ? ['fee' => $lrnFee > 0 ? money($lrnFee) : 'Free', 'buildings' => array_map(fn ($b) => $b['building_name'], $buildings)] : 'switched off right now',
+            'pampanga' => $outOn ? ['fee' => money($outFee), 'minimum_order' => $outMin > 0 ? money($outMin) : 'none', 'towns' => $towns] : 'switched off right now',
+            'outside_pampanga' => 'No delivery.',
+        ];
+    }
+    foreach ($buildings as $b) {
+        if (str_contains($q, mb_strtolower($b['building_name'])) || str_contains($q, mb_strtolower($b['building_code']))
+            || (mb_strlen($q) >= 3 && str_contains(mb_strtolower($b['building_name'] . ' ' . $b['building_code']), $q))) {
+            return $inside($b['building_name']);
+        }
+    }
+    if (preg_match('/\b(la rose noire|lrn|compound|foundation)\b/u', $q)) {
+        return $inside('La Rose Noire compound') + ['buildings' => array_map(fn ($b) => $b['building_name'], $buildings)];
+    }
+    $core = fn (string $t) => mb_strtolower(trim(preg_replace('/\b(city of|city)\b/iu', '', $t)));
+    foreach ($towns as $t) {
+        $c = $core($t);
+        if (str_contains($q, $c) || (mb_strlen($q) >= 4 && str_contains($c, $q))) {
+            return $outside($t);
+        }
+    }
+    if (preg_match('/\bpampanga\b/u', $q)) {
+        return ['delivers' => $outOn, 'area' => 'Pampanga', 'note' => 'Delivery covers every town in Pampanga; ask which town to give the exact answer.', 'towns' => $towns,
+            'fee' => $outOn ? money($outFee) : null, 'minimum_order' => $outOn && $outMin > 0 ? money($outMin) : null];
+    }
+    return ['delivers' => 'unknown', 'where' => $a['place'],
+        'note' => 'This place is not a Pampanga town or a La Rose Noire building on the list. The café delivers only inside Pampanga. If it is a barangay or street, ask which town it is in. Outside Pampanga: no delivery (pick up or dine in instead).',
+        'pampanga_towns' => $towns];
+}
+
+function at_order_estimate(array $a): array
+{
+    $h = cafe_hours();
+    $active = 0;
+    foreach (rows('orders') as $o) {
+        $code = status_code((int) $o['status_id']);
+        $active += in_array($code, ['PLACED', 'PREPARING'], true) ? 1 : 0;
+    }
+    $out = [
+        'open_now' => $h['is_open'],
+        'open_until' => $h['is_open'] ? date('g:i A', strtotime($h['today_close'])) : null,
+        'opens_next' => $h['is_open'] ? null : $h['next_open_text'],
+        'order_ahead' => $h['is_open'] ? 'Orders are started right away, in the order they come in.'
+            : 'Yes: online orders can be placed now; the café starts them when it opens (' . $h['next_open_text'] . ').',
+        'orders_ahead_now' => $active,
+        'typical_prep_minutes_last_7_days' => analytics(7)['median_prep'],
+        'note' => 'Times are estimates: the café starts orders in the order they come in, and delivery adds travel time.',
+    ];
+    $words = trim((string) ($a['products'] ?? ''));
+    if ($words !== '') {
+        $found = at_products_matching($words);
+        $out['products'] = array_map(function ($p) {
+            $av = $p['availability'];
+            $when = match ($av['code']) {
+                'AVAILABLE' => $p['stock_mode'] === 'MADE_TO_ORDER' ? 'Made fresh when ordered' : 'Ready now (baked and on the shelf)',
+                'TAKES_LONGER' => 'Baked from frozen when ordered: about ' . (int) ($av['minutes'] ?? $p['bake_minutes'] ?? 20) . ' minutes more',
+                default => 'Unavailable: ' . strtolower($av['note'] ?: 'not on sale right now'),
+            };
+            return array_filter(['name' => $p['product_name'], 'price' => (float) $p['base_price'], 'when' => $when,
+                'only_few_left' => $av['code'] === 'AVAILABLE' && !empty($av['note']) && str_starts_with($av['note'], 'Only') ? $av['note'] : null]);
+        }, $found);
+        if (!$found) {
+            $out['products'] = 'No product on the menu matches "' . $words . '".';
+        }
+    }
+    return $out;
+}
+
+// ── customers ──
+
+function at_my_order_chat(array $a, array $me): array
+{
+    $uid = (int) $me['user_id'];
+    $unread = unread_map($uid, 'CUSTOMER');
+    $msg = fn (array $m) => ['from' => $m['side'] === 'CUSTOMER' ? 'You' : 'Passion staff (' . first_word($m['name']) . ')',
+        'when' => at_time($m['at']), 'text' => at_snippet($m['body'], 300)];
+    if (trim((string) ($a['order_number'] ?? '')) !== '') {
+        $o = at_order_by_number((string) $a['order_number'], $uid);
+        if (!$o) {
+            fail('No order with that number among this customer\'s orders.');
+        }
+        $all = order_messages((int) $o['order_id']);
+        return ['order_number' => $o['order_number'], 'status' => status_label($o), 'unread_from_staff' => $unread[(int) $o['order_id']] ?? 0,
+            'messages' => $all ? array_map($msg, array_slice($all, -10)) : 'No messages on this order yet.',
+            'how_to_reply' => 'Open My orders, then the chat button on this order.'];
+    }
+    $mine = index_by(array_filter(rows('orders'), fn ($o) => (int) $o['customer_id'] === $uid), 'order_id');
+    $last = [];
+    foreach (rows('order_messages') as $m) {
+        $oid = (int) $m['order_id'];
+        if (isset($mine[$oid]) && (!isset($last[$oid]) || (int) $m['message_id'] > (int) $last[$oid]['message_id'])) {
+            $last[$oid] = $m;
+        }
+    }
+    uasort($last, fn ($x, $y) => strcmp($y['sent_at'], $x['sent_at']));
+    $list = [];
+    foreach (array_slice($last, 0, 8, true) as $oid => $m) {
+        $list[] = ['order_number' => $mine[$oid]['order_number'], 'status' => status_label($mine[$oid]), 'unread_from_staff' => $unread[$oid] ?? 0,
+            'latest' => $msg(['side' => $m['sender_side'], 'name' => user_name((int) $m['sender_id']), 'at' => $m['sent_at'], 'body' => $m['body']])];
+    }
+    return ['unread_total' => array_sum(array_intersect_key($unread, $mine)), 'chats' => $list ?: 'No chats with the café yet.',
+        'how_to_chat' => 'Open My orders and tap the chat button on an order.'];
+}
+
+function at_reorder_suggestions(array $me): array
+{
+    $uid = (int) $me['user_id'];
+    $skip = [status_id('CANCELLED'), status_id('AWAITING_PAYMENT')];
+    $orders = array_values(array_filter(rows('orders'), fn ($o) => (int) $o['customer_id'] === $uid && !in_array((int) $o['status_id'], $skip, true)));
+    if (!$orders) {
+        return ['note' => 'No past orders yet, so there is no usual order.', 'order_page' => assistant_link('customer.order')];
+    }
+    usort($orders, fn ($x, $y) => strcmp($y['created_at'], $x['created_at']));
+    $byOrder = group_by(rows('order_items'), 'order_id');
+    $cat = catalog();
+    $tally = [];
+    foreach ($orders as $o) {
+        foreach ($byOrder[$o['order_id']] ?? [] as $it) {
+            $pid = (int) $it['product_id'];
+            $tally[$pid] ??= ['name' => $it['product_name'], 'orders' => 0, 'pieces' => 0, 'last' => $o['created_at']];
+            $tally[$pid]['orders']++;
+            $tally[$pid]['pieces'] += (int) $it['quantity'];
+        }
+    }
+    uasort($tally, fn ($x, $y) => [$y['orders'], $y['pieces']] <=> [$x['orders'], $x['pieces']]);
+    $now = fn (int $pid) => isset($cat[$pid]) ? $cat[$pid]['availability']['label'] . ($cat[$pid]['availability']['note'] ? ' — ' . $cat[$pid]['availability']['note'] : '') : 'No longer on the menu';
+    $usual = [];
+    foreach (array_slice($tally, 0, 8, true) as $pid => $t) {
+        $usual[] = array_filter(['product' => $t['name'], 'times_ordered' => $t['orders'], 'pieces' => $t['pieces'], 'last_ordered' => date('M j, Y', strtotime($t['last'])),
+            'price_now' => isset($cat[$pid]) ? (float) $cat[$pid]['base_price'] : null, 'today' => $now($pid)]);
+    }
+    $lastOrder = $orders[0];
+    return [
+        'orders_counted' => count($orders),
+        'usual' => $usual,
+        'last_order' => ['order_number' => $lastOrder['order_number'], 'placed' => at_time($lastOrder['placed_at'] ?? $lastOrder['created_at']), 'total' => (float) $lastOrder['total_amount'],
+            'items' => array_map(fn ($it) => trim($it['quantity'] . '× ' . $it['product_name'] . ($it['size_name'] ? " ({$it['size_name']})" : '')) . ' — ' . $now((int) $it['product_id']), $byOrder[$lastOrder['order_id']] ?? [])],
+        'how_to_reorder' => 'Open My orders and tap Order again on a past order: its items go back in the cart as they are on today\'s menu (anything unavailable is skipped). You can also star products as favorites.',
+    ];
+}
+
+// ── staff ──
+
+function at_on_duty_today(array $me): array
+{
+    $today = today();
+    $now = date('H:i:s');
+    $w = schedule_week(week_start($today));
+    $byShift = [];
+    $leave = [];
+    $runners = [];
+    foreach ($w['rows'] as $r) {
+        $c = $r['cells'][$today] ?? null;
+        if (!$c) {
+            continue;
+        }
+        $name = $r['user']['name'] . ((int) $r['user']['user_id'] === (int) $me['user_id'] ? ' (you)' : '');
+        if ($c['duty_type'] === 'LEAVE') {
+            $leave[] = $name;
+            continue;
+        }
+        $sh = $c['shift'];
+        $stations = array_map(fn ($s) => $s['station_name'], $c['stations'] ?? []);
+        foreach ($stations as $s) {
+            if (stripos($s, 'runner') !== false) {
+                $runners[] = $name;
+            }
+        }
+        $key = ($sh['start_time'] ?? '99') . '|' . (at_shift_text($sh) ?? 'Custom hours');
+        $byShift[$key][] = array_filter(['name' => $name, 'stations' => implode(', ', $stations) ?: null,
+            'state' => $sh ? ($now < $sh['start_time'] ? 'starts at ' . date('g:i A', strtotime($sh['start_time'])) : ($now < $sh['end_time'] ? 'on shift now' : 'shift ended')) : null]);
+    }
+    ksort($byShift);
+    $shifts = [];
+    foreach ($byShift as $k => $people) {
+        $shifts[] = ['shift' => explode('|', $k, 2)[1], 'people' => $people];
+    }
+    return [
+        'date' => date('l, M j, Y'),
+        'cafe_open_today' => cafe_day($today)['open'],
+        'on_duty' => array_sum(array_map('count', $byShift)),
+        'shifts' => $shifts ?: 'No one is on the schedule today.',
+        'on_leave' => $leave ?: null,
+        'on_runner_station' => $runners ?: 'No one is on the Runner station today; anyone on duty can take a delivery.',
+    ];
+}
+
+function at_unread_chats(array $me): array
+{
+    $unread = unread_map((int) $me['user_id'], 'STAFF');
+    $orders = index_by(rows('orders'), 'order_id');
+    $last = [];
+    $since = date('Y-m-d H:i:s', strtotime('-7 days'));
+    foreach (rows('order_messages') as $m) {
+        $oid = (int) $m['order_id'];
+        if (!isset($last[$oid]) || (int) $m['message_id'] > (int) $last[$oid]['message_id']) {
+            $last[$oid] = $m;
+        }
+    }
+    $waiting = [];
+    $seen = [];
+    foreach ($last as $oid => $m) {
+        $o = $orders[$oid] ?? null;
+        if (!$o || ($m['sender_side'] !== 'CUSTOMER' && empty($unread[$oid])) || $m['sent_at'] < $since) {
+            continue;
+        }
+        $seen[$oid] = true;
+        $active = !in_array(status_code((int) $o['status_id']), ['COMPLETED', 'RATED', 'CANCELLED'], true);
+        $waiting[] = [
+            'order_number' => $o['order_number'], 'customer' => $o['customer_first_name'], 'status' => status_label($o),
+            'order_still_open' => $active,
+            'needs_reply' => $m['sender_side'] === 'CUSTOMER',
+            'unread_for_you' => $unread[$oid] ?? 0,
+            'latest' => ($m['sender_side'] === 'CUSTOMER' ? $o['customer_first_name'] : 'Staff (' . first_word(user_name((int) $m['sender_id'])) . ')') . ': ' . at_snippet($m['body']),
+            'minutes_waiting' => (int) round((time() - strtotime($m['sent_at'])) / 60),
+            '_at' => $m['sent_at'],
+        ];
+    }
+    // open orders first (the customer is still waiting on them), then the newest chats
+    usort($waiting, fn ($x, $y) => [!$x['order_still_open'], !$x['needs_reply'], $y['_at']] <=> [!$y['order_still_open'], !$y['needs_reply'], $x['_at']]);
+    $waiting = array_map(fn ($x) => array_diff_key($x, ['_at' => 1]), array_slice($waiting, 0, 15));
+    return [
+        'needing_reply' => count(array_filter($waiting, fn ($x) => $x['needs_reply'])),
+        'on_open_orders' => count(array_filter($waiting, fn ($x) => $x['order_still_open'])),
+        'unread_for_you' => array_sum($unread),
+        'chats' => $waiting ?: 'No customer chat is waiting for a reply.',
+        'how_to_reply' => 'Open Orders in the side menu and tap the chat button on the order (or open it from Order history).',
+    ];
+}
+
+function at_expiring_soon(array $a): array
+{
+    $hours = at_int($a['hours'] ?? null, 6, 1, 48);
+    $now = now();
+    $limit = date('Y-m-d H:i:s', strtotime("+{$hours} hours"));
+    $frozenLimit = date('Y-m-d H:i:s', strtotime('+3 days'));
+    $products = index_by(rows('products'), 'product_id');
+    $ready = [];
+    $expired = [];
+    $frozen = [];
+    foreach (rows('inventory_batches') as $b) {
+        if (is_removed($b) || (int) $b['quantity_on_hand'] <= 0) {
+            continue;
+        }
+        $line = ['product' => $products[$b['product_id']]['product_name'] ?? '?', 'batch' => $b['batch_code'], 'pieces' => (int) $b['quantity_on_hand'], 'expires' => at_time($b['expires_at'])];
+        if ($b['expires_at'] <= $now) {
+            $expired[] = $line + ['_at' => $b['expires_at']];
+        } elseif ($b['batch_state'] === 'READY' && $b['expires_at'] <= $limit) {
+            $ready[] = $line + ['in' => human_minutes((int) round((strtotime($b['expires_at']) - time()) / 60)), '_at' => $b['expires_at']];
+        } elseif ($b['batch_state'] === 'FROZEN' && $b['expires_at'] <= $frozenLimit) {
+            $frozen[] = $line + ['_at' => $b['expires_at']];
+        }
+    }
+    $clean = function (array $list) {
+        usort($list, fn ($x, $y) => strcmp($x['_at'], $y['_at']));
+        return array_map(fn ($x) => array_diff_key($x, ['_at' => 1]), $list);
+    };
+    $bake = [];
+    foreach (inventory_overview() as $p) {
+        $r = (int) ($p['stock']['ready'] ?? 0);
+        $f = (int) ($p['stock']['frozen'] ?? 0);
+        if ($f > 0 && ($r === 0 || $p['low'])) {
+            $bake[] = $p['product_name'] . ': ' . ($r === 0 ? 'no ready pieces' : "only {$r} ready") . ", {$f} frozen" . ($p['bake_minutes'] ? ' (bakes in about ' . (int) $p['bake_minutes'] . ' min)' : '');
+        }
+    }
+    return [
+        'looking_ahead' => "{$hours} hours",
+        'ready_expiring' => $clean($ready) ?: 'None.',
+        'expired_to_write_off' => $expired ? $clean($expired) : null,
+        'frozen_expiring_in_3_days' => $frozen ? $clean($frozen) : null,
+        'bake_from_frozen' => $bake ?: null,
+        'inventory_page' => assistant_link('staff.inventory'),
+    ];
+}
+
+function at_stations(array $a, array $me): array
+{
+    $admin = has_role('ADMIN', $me);
+    $list = stations_admin();
+    $q = mb_strtolower(trim((string) ($a['station'] ?? '')));
+    if ($q !== '') {
+        $list = array_values(array_filter($list, fn ($s) => str_contains(mb_strtolower($s['name'] . ' ' . $s['short']), $q)));
+        if (!$list) {
+            fail('No station in use matches "' . $a['station'] . '".');
+        }
+    }
+    $all = stations_admin();
+    $pos = array_flip(array_map(fn ($s) => $s['id'], $all));
+    $out = [
+        'rotation' => 'Automatic days move each person one station down this list; the last goes back to the top.',
+        'stations' => array_map(fn ($s) => array_filter(['order' => $pos[$s['id']] + 1, 'name' => $s['name'], 'short_label' => $s['short'], 'does' => $s['desc'] ?: null,
+            'shifts' => $s['uses'], 'shifts_from_today' => $s['upcoming'],
+            'next_in_rotation' => count($all) > 1 ? $all[($pos[$s['id']] + 1) % count($all)]['name'] : null], fn ($v) => $v !== null), $list),
+    ];
+    if ($admin) {
+        $out['archived'] = count(array_filter(rows('stations'), 'is_archived'));
+        $out['manage_page'] = assistant_link('admin.stations');
+    }
+    if (trim((string) ($a['date'] ?? '')) !== '') {
+        $date = at_date($a['date'], today());
+        $names = index_by(rows('stations'), 'station_id');
+        $links = group_by(live_rows('duty_assignment_stations'), 'assignment_id');
+        $who = [];
+        foreach (live_rows('duty_assignments') as $d) {
+            if ($d['duty_date'] !== $date || $d['duty_type'] !== 'WORK') {
+                continue;
+            }
+            $sh = at_shift_text(duty_shift($d));
+            foreach ($links[$d['assignment_id']] ?? [] as $l) {
+                $st = $names[$l['station_id']]['station_name'] ?? '?';
+                if ($q === '' || str_contains(mb_strtolower($st . ' ' . ($names[$l['station_id']]['short_name'] ?? '')), $q)) {
+                    $who[$st][] = user_name((int) $d['staff_id']) . ($sh ? " ({$sh})" : '');
+                }
+            }
+        }
+        $out['covered_on'] = date('D, M j, Y', strtotime($date));
+        $out['who_covered'] = $who ?: 'No one was on the schedule for that day' . ($q !== '' ? ' at that station.' : '.');
+    }
+    return $out;
+}
+
+// ── admins ──
+
+function at_grading_queue(array $a): array
+{
+    require_once ROOT_PATH . '/components/schedule-grid.php';
+    $q = mb_strtolower(trim((string) ($a['name'] ?? '')));
+    $list = array_values(array_filter(grading_queue(), fn ($x) => $q === '' || str_contains(mb_strtolower($x['user']['name']), $q)));
+    $lim = at_int($a['limit'] ?? null, 15, 1, 40);
+    return [
+        'to_grade' => count($list),
+        'shifts' => array_map(fn ($x) => array_filter(['date' => date('D, M j', strtotime($x['date'])), 'name' => $x['user']['name'], 'shift' => at_shift_text($x['shift']),
+            'stations' => implode(', ', array_map(fn ($s) => $s['station_name'], $x['stations'])) ?: null,
+            'days_ago' => (int) round((strtotime(today()) - strtotime($x['date'])) / 86400)]), array_slice($list, 0, $lim)) ?: 'Every finished shift of the last four weeks is graded.',
+        'how' => 'Grade them on Schedule & grades (Rate on the shift, or the list of shifts to grade at the top).',
+    ];
+}
+
+function at_activity_log(array $a): array
+{
+    $q = mb_strtolower(trim((string) ($a['search'] ?? '')));
+    $person = mb_strtolower(trim((string) ($a['person'] ?? '')));
+    $module = mb_strtolower(trim((string) ($a['module'] ?? '')));
+    $action = strtoupper(trim((string) ($a['action'] ?? '')));
+    $from = !empty($a['from_date']) ? at_date($a['from_date'], '0000-00-00') : '';
+    $to = !empty($a['to_date']) ? at_date($a['to_date'], '9999-12-31') : '';
+    $logs = rows('audit_logs');
+    usort($logs, fn ($x, $y) => (int) $y['audit_id'] <=> (int) $x['audit_id']);
+    $hits = [];
+    foreach ($logs as $l) {
+        $d = substr($l['created_at'], 0, 10);
+        if (($from !== '' && $d < $from) || ($to !== '' && $d > $to) || ($action !== '' && $l['action'] !== $action)
+            || ($module !== '' && !str_contains(mb_strtolower((string) $l['module']), $module))
+            || ($q !== '' && !str_contains(mb_strtolower((string) $l['description']), $q))) {
+            continue;
+        }
+        $who = $l['user_id'] ? user_name((int) $l['user_id']) : 'System';
+        if ($person !== '' && !str_contains(mb_strtolower($who), $person)) {
+            continue;
+        }
+        $hits[] = ['when' => at_time($l['created_at']), 'who' => $who, 'action' => ucfirst(strtolower($l['action'])), 'module' => $l['module'], 'what' => at_snippet($l['description'], 240)];
+    }
+    $lim = at_int($a['limit'] ?? null, 15, 1, 40);
+    return ['matches' => count($hits), 'entries' => array_slice($hits, 0, $lim) ?: 'Nothing in the activity log matches.', 'page' => assistant_link('admin.activity')];
+}
+
+function at_archive_contents(array $a, array $me): array
+{
+    $kind = mb_strtolower(trim((string) ($a['kind'] ?? '')));
+    $q = mb_strtolower(trim((string) ($a['search'] ?? '')));
+    $out = [];
+    $n = 0;
+    foreach (archived_items($me) as $group => $items) {   // each role sees its own groups
+        if ($kind !== '' && !str_contains(mb_strtolower($group), $kind)) {
+            continue;
+        }
+        $list = [];
+        foreach ($items as $it) {
+            if ($q !== '' && !str_contains(mb_strtolower($it['name'] . ' ' . $it['note']), $q)) {
+                continue;
+            }
+            $list[] = array_filter(['what' => $it['what'], 'name' => $it['name'], 'note' => $it['note'] ?: null,
+                'archived' => at_time($it['archived_at']), 'by' => $it['by'] ?: null]);
+        }
+        if ($list) {
+            $out[$group] = array_slice($list, 0, 25);
+            $n += count($list);
+        }
+    }
+    return ['archived' => $n, 'groups' => $out ?: 'Nothing matching is archived.',
+        'how' => 'Restore or delete them on the Archive page. Restoring puts an item back where it was.', 'page' => assistant_link('admin.archive')];
+}
+
+function at_product_performance(array $a): array
+{
+    $q = mb_strtolower(trim((string) $a['product']));
+    $hits = array_values(array_filter(rows('products'), fn ($p) => !is_deleted($p) && str_contains(mb_strtolower($p['product_name'] . ' ' . $p['sku']), $q)));
+    if (!$hits) {
+        fail('No product matches "' . $a['product'] . '".');
+    }
+    usort($hits, fn ($x, $y) => [is_removed($x), mb_strlen($x['product_name'])] <=> [is_removed($y), mb_strlen($y['product_name'])]);
+    $p = $hits[0];
+    $pid = (int) $p['product_id'];
+    $days = at_int($a['days'] ?? null, 30, 1, 365);
+    [$start, $end, $prevStart] = at_window($days);
+    $cancel = status_id('CANCELLED');
+    $orders = index_by(rows('orders'), 'order_id');
+    $ratings = index_by(rows('order_ratings'), 'order_id');
+    $cur = ['pieces' => 0, 'revenue' => 0.0, 'orders' => []];
+    $prev = ['pieces' => 0, 'revenue' => 0.0];
+    $byChannel = [];
+    $byType = [];
+    $byDay = [];
+    $allRevenue = [];
+    foreach (rows('order_items') as $it) {
+        $o = $orders[$it['order_id']] ?? null;
+        if (!$o || !$o['placed_at'] || (int) $o['status_id'] === $cancel) {
+            continue;
+        }
+        $d = substr($o['placed_at'], 0, 10);
+        if ($d >= $start && $d <= $end) {
+            $allRevenue[(int) $it['product_id']] = ($allRevenue[(int) $it['product_id']] ?? 0) + (float) $it['line_total'];
+        }
+        if ((int) $it['product_id'] !== $pid) {
+            continue;
+        }
+        if ($d >= $prevStart && $d < $start) {
+            $prev['pieces'] += (int) $it['quantity'];
+            $prev['revenue'] += (float) $it['line_total'];
+        } elseif ($d >= $start && $d <= $end) {
+            $cur['pieces'] += (int) $it['quantity'];
+            $cur['revenue'] += (float) $it['line_total'];
+            $cur['orders'][(int) $o['order_id']] = true;
+            $ch = channel_label($o['order_channel']);
+            $byChannel[$ch] = ($byChannel[$ch] ?? 0) + (int) $it['quantity'];
+            $ty = type_label($o['order_type']);
+            $byType[$ty] = ($byType[$ty] ?? 0) + (int) $it['quantity'];
+            $byDay[$d] = ($byDay[$d] ?? 0) + (int) $it['quantity'];
+        }
+    }
+    arsort($allRevenue);
+    $rank = array_search($pid, array_keys($allRevenue), true);
+    arsort($byDay);
+    $stars = [];
+    $comments = [];
+    foreach (array_keys($cur['orders']) as $oid) {
+        if ($r = $ratings[$oid] ?? null) {
+            $stars[] = (int) $r['rating'];
+            if (trim((string) $r['comment']) !== '') {
+                $comments[] = ['at' => $r['rated_at'], 'text' => (int) $r['rating'] . '★ ' . at_snippet($r['comment'], 150)];
+            }
+        }
+    }
+    usort($comments, fn ($x, $y) => strcmp($y['at'], $x['at']));
+    $batches = index_by(rows('inventory_batches'), 'batch_id');
+    $waste = ['WASTED' => 0, 'EXPIRED' => 0];
+    foreach (rows('inventory_movements') as $m) {
+        $d = substr($m['moved_at'], 0, 10);
+        if ($d >= $start && $d <= $end && isset($waste[$m['movement_type']]) && (int) ($batches[$m['batch_id']]['product_id'] ?? 0) === $pid) {
+            $waste[$m['movement_type']] += -(int) $m['quantity_change'];
+        }
+    }
+    $live = catalog()[$pid] ?? null;
+    $out = [
+        'product' => $p['product_name'] . (is_archived($p) ? ' (archived)' : ''),
+        'period' => date('M j', strtotime($start)) . ' – ' . date('M j, Y', strtotime($end)) . " ({$days} days)",
+        'pieces_sold' => $cur['pieces'], 'revenue' => round($cur['revenue'], 2), 'orders' => count($cur['orders']),
+        'previous_period' => ['pieces_sold' => $prev['pieces'], 'revenue' => round($prev['revenue'], 2)],
+        'revenue_rank' => $rank !== false ? ($rank + 1) . ' of ' . count($allRevenue) . ' products sold in the period' : 'not sold in the period',
+        'pieces_by_channel' => $byChannel ?: null, 'pieces_by_order_type' => $byType ?: null,
+        'best_days' => array_map(fn ($d, $n) => date('D, M j', strtotime($d)) . ": {$n} pieces", array_slice(array_keys($byDay), 0, 3), array_slice($byDay, 0, 3)) ?: null,
+        'wasted_pieces' => $waste['WASTED'], 'expired_pieces' => $waste['EXPIRED'],
+        'ratings_of_orders_with_it' => $stars ? ['average' => round(array_sum($stars) / count($stars), 2), 'count' => count($stars)] : 'none in the period',
+        'recent_comments' => $comments ? array_map(fn ($c) => $c['text'], array_slice($comments, 0, 3)) : null,
+        'now' => $live ? array_filter(['price' => (float) $live['base_price'], 'availability' => $live['availability']['label'] . ($live['availability']['note'] ? ' — ' . $live['availability']['note'] : ''),
+            'ready_pieces' => $live['availability']['ready'] ?? null, 'frozen_pieces' => $live['availability']['frozen'] ?? null], fn ($v) => $v !== null) : 'Not on the menu now.',
+    ];
+    if (count($hits) > 1) {
+        $out['note'] = 'Several products match; showing ' . $p['product_name'] . '. Others: ' . implode(', ', array_map(fn ($h) => $h['product_name'], array_slice($hits, 1, 6)));
+    }
+    return array_filter($out, fn ($v) => $v !== null);
+}
+
+function at_closed_days(array $a): array
+{
+    $from = at_date($a['from_date'] ?? null, today());
+    $days = at_int($a['days'] ?? null, 60, 1, 365);
+    $to = date('Y-m-d', strtotime("$from +" . ($days - 1) . ' days'));
+    [$open, $close] = cafe_times();
+    $list = [];
+    foreach (live_rows('cafe_special_days') as $d) {
+        if ($d['special_date'] < $from || $d['special_date'] > $to) {
+            continue;
+        }
+        $type = $d['day_type'] ?? 'CLOSED';
+        $list[] = array_filter([
+            'date' => date('D, M j, Y', strtotime($d['special_date'])), '_d' => $d['special_date'],
+            'kind' => ['CLOSED' => 'Closed all day', 'HALF_DAY' => 'Half day', 'OPEN' => 'Open on a usual day off'][$type] ?? $type,
+            'hours' => $type === 'CLOSED' ? null : date('g:i A', strtotime($d['open_time'] ?: $open)) . ' – ' . date('g:i A', strtotime($d['close_time'] ?: $close)),
+            'reason' => SPECIAL_DAY_REASONS[$d['reason'] ?? ''] ?? null,
+            'note_customers_see' => $d['note'] ?: null,
+            'set_by' => $d['created_by'] ? user_name((int) $d['created_by']) : null,
+            'set_on' => at_time($d['created_at'] ?? null),
+        ]);
+    }
+    usort($list, fn ($x, $y) => strcmp($x['_d'], $y['_d']));
+    return [
+        'usual_days' => implode(', ', array_map(fn ($n) => WEEKDAY_NAMES[$n], cafe_open_weekdays())),
+        'usual_hours' => date('g:i A', strtotime($open)) . ' – ' . date('g:i A', strtotime($close)),
+        'range' => date('M j', strtotime($from)) . ' – ' . date('M j, Y', strtotime($to)),
+        'special_days' => array_map(fn ($x) => array_diff_key($x, ['_d' => 1]), $list) ?: 'No closed days, half days or extra open days in this range.',
+        'where_to_change' => 'Settings → Opening hours (the calendar).',
+    ];
+}
+
+function at_customer_insights(array $a): array
+{
+    $days = at_int($a['days'] ?? null, 30, 1, 365);
+    [$start, $end] = at_window($days);
+    $cancel = status_id('CANCELLED');
+    $firstOrder = [];
+    foreach (rows('orders') as $o) {
+        if ($o['customer_id'] && $o['placed_at']) {
+            $c = (int) $o['customer_id'];
+            $firstOrder[$c] = isset($firstOrder[$c]) ? min($firstOrder[$c], $o['placed_at']) : $o['placed_at'];
+        }
+    }
+    $ratings = index_by(rows('order_ratings'), 'order_id');
+    $perCustomer = [];
+    $channel = [];
+    $total = 0;
+    $cancelled = ['total' => 0, 'by_customer' => 0, 'by_staff' => 0];
+    $stars = [];
+    foreach (rows('orders') as $o) {
+        if (!$o['placed_at'] || substr($o['placed_at'], 0, 10) < $start || substr($o['placed_at'], 0, 10) > $end) {
+            continue;
+        }
+        $total++;
+        $ch = channel_label($o['order_channel']);
+        $channel[$ch] = ($channel[$ch] ?? 0) + 1;
+        if ((int) $o['status_id'] === $cancel) {
+            $cancelled['total']++;
+            if ($o['cancelled_by'] && $o['customer_id'] && (int) $o['cancelled_by'] === (int) $o['customer_id']) {
+                $cancelled['by_customer']++;
+            } else {
+                $cancelled['by_staff']++;
+            }
+        } elseif ($o['customer_id']) {
+            $c = (int) $o['customer_id'];
+            $perCustomer[$c] ??= ['orders' => 0, 'spent' => 0.0, 'name' => trim($o['customer_first_name'] . ' ' . $o['customer_last_name'])];
+            $perCustomer[$c]['orders']++;
+            $perCustomer[$c]['spent'] += (float) $o['total_amount'];
+        }
+        if (isset($ratings[$o['order_id']])) {
+            $stars[] = (int) $ratings[$o['order_id']]['rating'];
+        }
+    }
+    $new = count(array_filter(array_keys($perCustomer), fn ($c) => substr($firstOrder[$c], 0, 10) >= $start));
+    $repeat = count(array_filter($perCustomer, fn ($x) => $x['orders'] >= 2));
+    uasort($perCustomer, fn ($x, $y) => $y['spent'] <=> $x['spent']);
+    $custRole = role_id_of('CUSTOMER');
+    $signUps = 0;
+    $users = index_by(rows('users'), 'user_id');
+    foreach (rows('user_roles') as $ur) {
+        $u = $users[$ur['user_id']] ?? null;
+        if ((int) $ur['role_id'] === $custRole && $u && substr((string) $u['created_at'], 0, 10) >= $start && !is_removed($ur)) {
+            $signUps++;
+        }
+    }
+    $n = count($perCustomer);
+    return [
+        'period' => date('M j', strtotime($start)) . ' – ' . date('M j, Y', strtotime($end)) . " ({$days} days)",
+        'orders' => $total, 'orders_by_channel' => $channel,
+        'customers_with_accounts_who_ordered' => $n,
+        'new_customers' => $new, 'returning_customers' => $n - $new,
+        'ordered_twice_or_more' => $repeat, 'repeat_rate' => $n ? round($repeat / $n * 100) . '%' : null,
+        'new_accounts_signed_up' => $signUps,
+        'top_customers' => array_map(fn ($x) => ['name' => $x['name'], 'orders' => $x['orders'], 'spent' => round($x['spent'], 2)], array_slice(array_values($perCustomer), 0, 5)),
+        'cancelled' => $cancelled + ['rate' => $total ? round($cancelled['total'] / $total * 100, 1) . '%' : null],
+        'average_rating' => $stars ? round(array_sum($stars) / count($stars), 2) . ' from ' . count($stars) . ' ratings' : 'no ratings in the period',
+        'note' => 'Walk-in and phone orders without an account are counted in orders, not as customers.',
+    ];
 }

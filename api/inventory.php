@@ -6,7 +6,7 @@
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
-    $me = api_require_role('STAFF', 'ADMIN');
+    $me = api_require_role('STAFF', 'SUPERVISOR');
     $batchId = (int) ($in['batch_id'] ?? 0);
     switch ($in['action'] ?? '') {
         case 'add':

@@ -22,7 +22,8 @@ The system covers:
 - **Menu and stock**: categories, products with sizes and add-ons, and inventory tracked as batches with expiry dates (ready or frozen).
 - **Scholars**: the duty schedule (shifts and stations), automatic scheduling, and daily grades given by trainers.
 - **Website**: a public home page built from sections by admins.
-- **Admin**: analytics, users and roles, settings (opening hours, calendar, delivery fees, connections), and an activity log.
+- **Supervisor**: runs the café day to day: Today, analytics, order history, inventory, schedule and grades, home page builder, menu.
+- **Admin**: sets Passion up: stations, users and roles, settings (opening hours, calendar, delivery fees, connections), and an activity log.
 
 GitHub repo: **lauttey/lrn-passion**.
 
@@ -69,7 +70,7 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
    - **Switching something off is different.** Taking a product off the menu (`is_available`) or setting an account to Inactive/Suspended changes the same row and can be undone.
 2. **Customers never mark an order as received or completed** (scam risk). Only staff complete orders.
 3. **No separate pickup code.** Customers use their order ID (for example `PSN-261202-0014`).
-4. **Three roles only: Customer, Staff, Admin.** One account can hold several roles, and the navigation shows what the account's roles allow. Trainers are admins.
+4. **Four roles: Customer, Staff, Supervisor, Admin.** One account can hold several roles, and the navigation shows what the account's roles allow. Trainers are supervisors; Admin only sets Passion up (stations, users, settings, activity log).
 5. **No tracking of employees or departments.** The system serves customers in general. There is no scholarship programs table, scholars have no fixed mentor, and graduation and certificate details aren't tracked.
 6. **UI colour conditioning:** add/plus and sign-in buttons are green, sign-out is red.
 7. **Input rules live in one place:** `clean_name()`, `clean_email()` and `clean_phone()` in `includes/actions.php` on the server, and the same rules in `scripts/app.js` (`data-check="name|email|mobile|phone|scholar|address"` on a field). Names: letters, spaces, `-`, `'` and `.`, no numbers. Mobile: Philippine 09XX XXX XXXX (+63 accepted), saved as `0917 555 0100`.
@@ -119,13 +120,15 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - sorted attention-first (expired, expiring, then low or sold out) with a "Log a batch" button on those rows; table or card layout
 - **Schedule**: a staff member's own duties, a **Today** view, and their own name opens their own grade summary (they never see other staff's grades).
 
-### Admin
-- **Today** (`pages/admin/today.php`, where admins land after signing in): orders waiting, sales so far, stock to check, shifts to grade (rate them right there) and closed/half days coming up, each linking to its page.
+### Supervisor (the "Supervise" section)
+- **Order history** and **Inventory** (the same pages staff use).
+- **Today** (`pages/admin/today.php`, where supervisors land after signing in): orders waiting, sales so far, stock to check, shifts to grade (rate them right there) and closed/half days coming up, each linking to its page.
 - **Analytics** (sales and dashboards).
 - **Schedule & grades**:
   - shifts and stations per day
   - an **Automatic** tick box per day that rotates stations from each person's previous duty
   - daily 0–100 grades after shifts
+  - besides the regular shifts, a day can be **Whole day** (the café's opening to closing time on that date, so half days and special hours count) or **Custom** (any from/to time). Automatic days continue from a regular shift only.
   - a **Today** view, a **grading queue** of finished shifts without a grade, and drag a duty to another day or person
   - click a staff name for a **grade summary** pop-up: average vs the café, highest/lowest, grade bands, by month (or day by day), by station and shift, every graded shift; filters for all time, a month, a date range, station and shift (`staff_grade_summary()`, `api/schedule.php` action `summary`)
 - **Home page builder**: drag sections to reorder (the arrows still work); How-to-order step icons are picked from icons; sections such as hero, the opening **Calendar** (month or list), , carousel, featured, about, events, gallery, reviews, visit us and the optional **How to order** (2–6 editable steps, three designs, a start-ordering button), each with templates.
@@ -135,8 +138,10 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - Switch off for today
   - search and a Show filter (on today, switched off, unavailable, featured), grid or list layout, **Export CSV**
   - featuring products on the home page
-- **Users**: create Staff/Admin accounts, give roles, scholar details, statuses; search, role/status filters, table or card layout, **Export CSV**.
-- **Archive vs Delete** (everywhere): **Archive** (`archived_at`) hides a thing and it can be restored from **Manage → Archive**, grouped by kind; **Delete** (`deleted_at`) removes it for good as far as the app is concerned (the row stays in the database for history). A deleted name, e-mail or SKU can be used again.
+### Admin (the "Admin" section)
+- **Manage stations**: add, edit, reorder (the Automatic rotation), archive and delete stations.
+- **Users**: create Staff, Supervisor and Admin accounts, give roles, scholar details, statuses; search, role/status filters, table or card layout, **Export CSV**.
+- **Archive vs Delete** (everywhere): **Archive** (`archived_at`) hides a thing and it can be restored from the **Archive** page, grouped by kind (supervisors see menu and home page items, admins see stations and accounts); **Delete** (`deleted_at`) removes it for good as far as the app is concerned (the row stays in the database for history). A deleted name, e-mail or SKU can be used again.
 - **Settings**:
   - café details, with any number of optional social and shop links (stored as JSON in the `social_links` setting)
   - usual opening days and hours
@@ -164,13 +169,14 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
 |---|---|
 | `schema.sql` | Builds every `lrnpassion_` table from scratch (drops ours first; wipes our data) |
 | `seed.sql` | Full demo data (four weeks of trading) after `schema.sql` |
-| `reset-small.sql` | Clears our tables and loads a small set with **at least 3 rows in every table**: the admin / staff / customer `@passion.test` accounts plus two more scholars (`kristine.villanueva@`, `joshua.ramos@passion.test`), all with password `passion123`; 6 orders (3 new on the board, 3 completed and rated). `lrn_buildings`' third row is an archived placeholder. Needs `upgrade-soft-delete.sql` and `upgrade-archive-delete.sql` to have been run. |
+| `reset-small.sql` | Clears our tables and loads a small set with **at least 3 rows in every table**: the admin / supervisor / staff / customer `@passion.test` accounts plus two more scholars (`kristine.villanueva@`, `joshua.ramos@passion.test`), all with password `passion123`; 6 orders (3 new on the board, 3 completed and rated). `lrn_buildings`' third row is an archived placeholder. Needs `upgrade-soft-delete.sql` and `upgrade-archive-delete.sql` to have been run. |
 | `move-uploads-folder.sql`, `add-automatic-schedule.sql` | One-time updates (already run) |
 | `add-opening-calendar.sql` | One-time update (superseded by the next one) |
 | `upgrade-soft-delete.sql` | **Pending: run once in SSMS.** Filtered unique indexes, ids for link tables, the favorites table, and calendar day types. Keeps existing data. |
 | `add-lrn-news.sql` | **Pending: run once in SSMS.** La Rose Noire news on the home page: 6 events linking to la-rose-noire.com stories, 2 header slides, 2 gallery photos, and the Events section (set to also show recent past events). The photos are in `uploads/`. Generated by `tools/news_import.py`. |
 | `add-how-to-order.sql` | **Pending: run once in SSMS.** Lets `site_sections.section_type` hold `STEPS` (How to order). Changes no data. |
 | `upgrade-archive-delete.sql` | **Pending: run once in SSMS (after the ones above).** Adds `deleted_at` to the archivable tables (anything archived before becomes deleted, matching the old meaning), rebuilds the unique indexes to ignore deleted rows, allows the DELETE audit action and the CALENDAR home section, and rebuilds the availability view. Needed for Archive/Delete/Restore and the Calendar section. |
+| `add-custom-shift-hours.sql` | **Pending: run once in SSMS.** Adds `start_time`, `end_time` and `is_whole_day` to `duty_assignments` for Whole day and Custom hours. Keeps all data; safe to run twice. The schedule needs it. |
 | `turn-off-identity-cache.sql` | **Optional, not run.** Would stop SQL Server from skipping ~1000 ids after a restart (`IDENTITY_CACHE = OFF`), but our account lacks the permission (Msg 15247) and it would affect the whole LRNPH_OJT database. Decided Dec 3 to leave it: the gaps are only in internal ids; order numbers (PSN-yymmdd-nnnn) are counted per day and never skip. A DBA can run it later if wanted. |
 | `fix-empty-settings.sql` | **Pending: run once in SSMS.** Lets `system_settings.setting_value` be empty (NULL), so saving Settings with an emptied optional field (old Facebook/Instagram fields, e-mail…) no longer fails. Keeps all data; safe to run twice. |
 
@@ -182,7 +188,7 @@ lrn-passion/
 ├── auth/                    sign in, sign up, sign out, roles (auth.php)
 ├── pages/customer|staff|admin/   one PHP file per page; pages/account.php, receipt.php
 ├── api/                     JSON endpoints called by the pages (App.api in scripts/app.js)
-│   ├── archive.php          archive / restore / delete for every archivable table (admin)
+│   ├── archive.php          archive / restore / delete for every archivable table (supervisor or admin, per table)
 │   ├── export.php           CSV downloads: ?what=users|menu|history (GET, follows the page filters)
 │   └── webhooks/paymongo.php
 ├── includes/
@@ -231,6 +237,6 @@ lrn-passion/
 ## 7. Testing notes
 
 - Every change is checked on both back ends: the demo data, and SQL (a SQLite stand-in with the same `lrnpassion_` tables and the filtered unique indexes). Then the real LRNPH_OJT after the user runs the SQL scripts.
-- Demo accounts (password `passion123`): `admin@passion.test`, `staff@passion.test`, `customer@passion.test`. The full demo data has more accounts; see `tools/seed.py`.
+- Demo accounts (password `passion123`): `supervisor@passion.test`, `admin@passion.test`, `staff@passion.test`, `customer@passion.test`. The full demo data has more accounts; see `tools/seed.py`.
 - Reset the demo data with **Settings → Demo data → Reset**, or delete `data/runtime/mock-db.runtime.json`.
 - Workflow so far: the assistant edits a working copy, tests it, then copies the changed files into `C:\xampp\htdocs\asencio_projects\lrn-passion`. The user reviews, runs any SQL scripts in SSMS, and commits and pushes to GitHub.

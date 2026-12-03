@@ -11,6 +11,7 @@
 
   function dutyDialog(d) {
     const editing = !!d.id;
+    const hours = (P.cafeHours || {})[d.date] || null;
     const body =
       "<div class='segmented duty-type' role='radiogroup' aria-label='Type of day'>" +
       "<label><input type='radio' name='duty_type' value='WORK'" + (d.type !== "LEAVE" ? " checked" : "") + "><span>Work shift</span></label>" +
@@ -18,7 +19,14 @@
       "<div data-work>" +
       "<div class='field' style='margin-top:16px'><span class='label'>Shift</span><div class='choices shift-choices'>" +
       P.shifts.map((s, i) => "<label class='choice'><input type='radio' name='shift_id' value='" + s.id + "'" + ((d.shift ? d.shift === s.id : i === 0) ? " checked" : "") + "><span class='choice-body'><span class='choice-title'>" + App.esc(s.name) + "</span><span class='choice-sub'>" + App.esc(s.span) + "</span></span></label>").join("") +
-      "</div></div>" +
+      // Whole day: the café's opening to closing time on this date; Custom: type the hours
+      "<label class='choice" + (hours ? "" : " is-disabled") + "' title='" + (hours ? "Passion's hours on " + dayName(d.date) : "Passion is closed on " + dayName(d.date)) + "'><input type='radio' name='shift_id' value='whole'" + (d.shift === "whole" ? " checked" : "") + (hours ? "" : " disabled") + ">" +
+      "<span class='choice-body'><span class='choice-title'>Whole day</span><span class='choice-sub'>" + (hours ? App.esc(hours.span) + (hours.half ? " (half day)" : "") : "Closed that day") + "</span></span></label>" +
+      "<label class='choice'><input type='radio' name='shift_id' value='custom'" + (d.shift === "custom" ? " checked" : "") + "><span class='choice-body'><span class='choice-title'>Custom</span><span class='choice-sub'>Set the times</span></span></label>" +
+      "</div><div class='custom-hours' data-custom-hours hidden>" +
+      "<div class='field'><label for='duty-from'>From</label><input class='input' type='time' id='duty-from' name='start_time' step='900' value='" + App.esc(d.from || (hours ? hours.from : "09:00")) + "'></div>" +
+      "<div class='field'><label for='duty-to'>To</label><input class='input' type='time' id='duty-to' name='end_time' step='900' value='" + App.esc(d.to || (hours ? hours.to : "17:00")) + "'></div>" +
+      "<p class='small muted custom-hours-len' data-custom-len></p></div></div>" +
       "<div class='field' style='margin-top:14px'><span class='label'>Stations <span class='faint'>(one or more)</span></span><div class='station-picks'>" +
       P.stations.map((s) => "<label class='station-pick' style='--st:" + App.esc(s.color) + "' title='" + App.esc(s.desc || "") + "'><input type='checkbox' name='station_ids' value='" + s.id + "'" + ((d.stations || []).includes(s.id) ? " checked" : "") + "><span>" + App.esc(s.name) + "</span></label>").join("") +
       "</div></div></div>" +
@@ -31,8 +39,16 @@
     });
     const f = dlg.form;
     const work = f.querySelector("[data-work]");
-    const sync = () => { work.hidden = (f.querySelector("[name=duty_type]:checked") || {}).value === "LEAVE"; };
-    f.querySelectorAll("[name=duty_type]").forEach((r) => r.addEventListener("change", sync));
+    const custom = f.querySelector("[data-custom-hours]");
+    const len = f.querySelector("[data-custom-len]");
+    const sync = () => {
+      work.hidden = (f.querySelector("[name=duty_type]:checked") || {}).value === "LEAVE";
+      custom.hidden = (f.querySelector("[name=shift_id]:checked") || {}).value !== "custom";
+      const [a, b] = [f.start_time.value, f.end_time.value].map((t) => { const m = /^(\d\d):(\d\d)/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; });
+      len.textContent = a === null || b === null ? "" : b <= a ? "The end time has to be after the start time." : Math.floor((b - a) / 60) + " h" + ((b - a) % 60 ? " " + ((b - a) % 60) + " min" : "") + " shift";
+      len.classList.toggle("bad-text", a !== null && b !== null && b <= a);
+    };
+    f.querySelectorAll("[name=duty_type], [name=shift_id], [name=start_time], [name=end_time]").forEach((r) => r.addEventListener(r.type === "time" ? "input" : "change", sync));
     sync();
     dlg.foot.querySelector("[data-x]").onclick = dlg.close;
     const rm = dlg.foot.querySelector("[data-remove]");
@@ -46,7 +62,7 @@
       const data = App.formData(f);
       App.busy(f.querySelector("[type=submit]"), async () => {
         try {
-          await App.api("api/schedule.php", { action: "save", staff_id: d.staff, duty_date: d.date, duty_type: data.duty_type, shift_id: data.shift_id, station_ids: data.station_ids || [], notes: data.notes });
+          await App.api("api/schedule.php", { action: "save", staff_id: d.staff, duty_date: d.date, duty_type: data.duty_type, shift_id: data.shift_id, start_time: data.start_time, end_time: data.end_time, station_ids: data.station_ids || [], notes: data.notes });
           App.reloadWith(data.duty_type === "LEAVE" ? staffName(d.staff) + " is on leave on " + dayName(d.date) + "." : staffName(d.staff) + " is on the schedule for " + dayName(d.date) + ".");
         } catch (err) { dlg.body.querySelector(".form-error").textContent = err.message; }
       });

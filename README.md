@@ -1,6 +1,6 @@
 # La Rose Noire Passion
 
-Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Trainers (admins) grade shifts, build the home page, manage the menu and users, and read the analytics.
+Ordering, POS, inventory and scheduling for **Passion**, the training café of the La Rose Noire Foundation. Customers order online for dine in, pick up or delivery (inside the La Rose Noire compound or anywhere in Pampanga) and chat with the café about each order. Scholars run the order board, the POS, batch inventory and the café schedule. Supervisors (the trainers) grade shifts, build the home page, manage the menu and read the analytics; admins manage stations, users and settings.
 
 This is the **mock build**: real PHP pages, logins, roles and forms running on demo data stored in a JSON file, so it works on XAMPP without a database. The SQL Server scripts, ERD and data dictionary describe the same 42 tables.
 
@@ -18,9 +18,10 @@ Every demo account uses the password **`passion123`**; type the e-mail and passw
 | Customer | `customer@passion.test` | Customer | Order page, cart wizard, LRN map delivery, PayMongo, My orders, chat, rating |
 | New customer | `grace.yu@mail.test` | Customer | A first order |
 | Scholar | `staff@passion.test` | Customer + Staff | Orders board, POS, Inventory, Schedule, View my schedule |
-| Trainer | `trainer@passion.test` | Admin | Analytics, Schedule & grades, Home page, Menu, Users, Settings, Activity log |
-| Admin | `admin@passion.test` | Admin | Same as trainer |
-| Staff + Admin | `bea.navarro@passion.test` | Staff + Admin | Every page; her own schedule from Schedule & grades |
+| Supervisor | `supervisor@passion.test` | Supervisor | Today, Analytics, Order history, Inventory, Schedule & grades, Home page, Menu, Archive (menu and home page items) |
+| Admin | `admin@passion.test` | Admin | Manage stations, Manage Users, Settings, Activity log, Archive (stations and accounts) |
+| Admin | `superadmin@passion.test`, `trainer@passion.test` | Admin | Same as admin |
+| Staff + Admin | `bea.navarro@passion.test` | Staff + Admin | The counter pages and the Admin pages |
 
 Tip: open the customer in one browser and the scholar in another (or a private window). A new online order appears on the Orders board within a few seconds, and chat messages go both ways.
 
@@ -31,10 +32,11 @@ One account can hold several roles (role stacking). The navigation panel on the 
 | Role | Pages |
 |---|---|
 | Customer | **Order** (featured first, then categories; cart pop-up that continues into the ordering wizard), **My orders** (cards with progress, order details with chat, Rate), My account |
-| Staff | **Orders** board, **POS** (walk-in and phone orders through the same wizard), **Order history** (also open to admins), **Inventory** (batches with expiry dates), **Schedule** (café calendar and View my schedule) |
-| Admin | **Analytics**, **Schedule & grades**, **Home page** builder, **Menu**, **Users**, **Settings**, **Activity log** |
+| Staff | **Orders** board, **POS** (walk-in and phone orders through the same wizard), **Order history**, **Inventory** (batches with expiry dates), **Schedule** (café calendar and View my schedule) |
+| Supervisor | Runs the café day to day, in the **Supervise** section: **Order history**, **Inventory**, **Today**, **Analytics**, **Schedule & grades**, **Manage Home Page**, **Manage Menu**, **Archive** (menu and home page items) |
+| Admin | Sets Passion up, in the **Admin** section: **Manage stations**, **Manage Users**, **Settings**, **Activity log**, **Archive** (stations and accounts) |
 
-Signing in or tapping **Order online** goes to the Order page for customers, Analytics for admins, and the POS for staff without the Customer role. Customers create their own accounts; admins create Staff and Admin accounts, or add those roles to an existing customer, on **Users**. Page access is defined in `PAGES` in `auth/auth.php`.
+Signing in or tapping **Order online** goes to the Order page for customers, Today for supervisors, the POS for staff, and Manage Users for admin-only accounts. Customers create their own accounts; admins create Staff, Supervisor and Admin accounts, or add those roles to an existing customer, on **Manage Users**. Both supervisors and admins open the **Archive** page, and each sees only its own things (`archive_role()` in `includes/actions.php`). A link to a page the account can't open is left out (for example, Today's link to the Orders board for a supervisor without the Staff role). Page access is defined in `PAGES` in `auth/auth.php`; on a database made before the split, run `database/add-supervisor-role.sql` once.
 
 ## Orders
 
@@ -70,11 +72,13 @@ Orders take ready stock first (soonest expiry), then frozen pieces, and the orde
 
 ## Schedule and grades
 
-The café schedule shows the week with days as columns and staff as rows; each cell has the shift and the day's stations (a scholar can have several). **View my schedule** shows only your week, your grades and training progress. On **Schedule & grades** admins click an empty day to assign a shift and stations or mark leave, click a day to change it, and press **Rate** on a finished shift to give a 0–100 grade with remarks. Days on leave have no Rate button.
+The café schedule shows the week with days as columns and staff as rows; each cell has the shift and the day's stations (a scholar can have several). **View my schedule** shows only your week, your grades and training progress. On **Schedule & grades** supervisors click an empty day to assign a shift and stations or mark leave, click a day to change it, and press **Rate** on a finished shift to give a 0–100 grade with remarks. Days on leave have no Rate button.
 
-**Grade summary.** On **Schedule & grades**, click a staff member's name to open their grade summary: average (with the café's average for the same filters), graded shifts, highest and lowest, how the grades spread across 90–100 / 80–89 / 70–79 / below 70, the average per month (click a month to open it day by day), averages per station and per shift, and every graded shift with its remarks; **Change** beside a date edits that grade (the grade pill on the week grid does the same, and every change is in the Activity log). Filter by **All time**, **By month** (arrows or the month list) or a **Date range**, and by station and shift. The numbers come from `staff_grade_summary()` in `includes/queries.php` (`api/schedule.php`, action `summary`, admins only). It only reads data, so no database change is needed.
+**Grade summary.** On **Schedule & grades**, click a staff member's name to open their grade summary: average (with the café's average for the same filters), graded shifts, highest and lowest, how the grades spread across 90–100 / 80–89 / 70–79 / below 70, the average per month (click a month to open it day by day), averages per station and per shift, and every graded shift with its remarks; **Change** beside a date edits that grade (the grade pill on the week grid does the same, and every change is in the Activity log). Filter by **All time**, **By month** (arrows or the month list) or a **Date range**, and by station and shift. The numbers come from `staff_grade_summary()` in `includes/queries.php` (`api/schedule.php`, action `summary`, supervisors only). It only reads data, so no database change is needed.
 
 **Automatic days.** Each day (today or later) has an **Automatic** tick box under its date. Ticked, the day is filled from everyone's last work day before it (days off and leave are skipped, up to two weeks back): the same shift, and each station moves one step along the rotation, in the order of the stations list (Barista bar → Cashier → Oven & bread → … → back to the first). If that leaves a station empty on a shift while another station has two or more people, the one who worked the empty station longest ago moves to it. Duties set by hand that day, people on leave, people taken off the day and graded shifts stay as they are; duties filled in this way show an **Auto** tag, and changing one by hand makes it a hand-set duty. When an earlier day changes, the Automatic days after it are planned again in order. Unticking a day keeps its duties for you to change. Past days can't be switched. The logic is `apply_auto_day()` in `includes/actions.php`; the ticked days are kept in `schedule_days`. On a database made before this feature, run `database/add-automatic-schedule.sql` once.
+
+**Stations.** On **Manage stations** (Admin; an account that is also a Supervisor gets a **Stations** button on Schedule & grades) admins add a station, edit its name, short label (for small schedule cells), color and description, and move it up or down; the list order is the Automatic rotation. **Archive** hides a station and it can be restored from **Archive**; **Delete** removes it for good (kept as a record). Past shifts always keep their stations; Automatic days are planned again when stations change, and anyone whose last station was archived moves on to the next one in the rotation. The schedule needs at least one station in use. The logic is `save_station()`, `move_station()` and `stations_admin()` in `includes/actions.php` (`api/stations.php`; archive and delete go through `api/archive.php`). On a database made before this feature, run `database/add-station-management.sql` once.
 
 ## Home page builder
 
@@ -158,10 +162,10 @@ lrn-passion/
 ├── auth/                  sign in, sign up, sign out, roles and page access (auth.php)
 ├── pages/customer/        order.php, orders.php (My orders + order details), pay.php (PayMongo stand-in)
 ├── pages/staff/           orders.php (board), history.php (order history), pos.php, inventory.php, schedule.php
-├── pages/admin/           analytics, schedule (grades), home (builder), menu, users, settings, activity
+├── pages/admin/           analytics, schedule (grades), stations, home (builder), menu, users, settings, activity
 ├── pages/account.php      profile, roles, scholar details
 ├── api/                   JSON endpoints (POST + CSRF): orders, pos, queue, chat, inventory, schedule,
-│                          home, menu, users, settings, upload, payments, webhooks/paymongo.php
+│                          home, menu, users, settings, stations, upload, payments, webhooks/paymongo.php
 ├── components/            layout (app-start/end, public header/footer), order wizard, order detail, chat,
 │                          board, schedule grid, home page sections, UI helpers
 ├── includes/              bootstrap, helpers, queries.php (reads), actions.php (writes), site_templates.php
@@ -173,7 +177,8 @@ lrn-passion/
 ├── data/                  mock-db.json; runtime/ holds the working copy
 ├── database/              schema.sql, seed.sql, reset-small.sql, and one-time updates: move-uploads-folder.sql,
 │                          add-automatic-schedule.sql, add-opening-calendar.sql, upgrade-soft-delete.sql,
-│                          add-how-to-order.sql
+│                          add-how-to-order.sql, add-station-management.sql,
+│                          add-supervisor-role.sql
 ├── docs/                  ERD and data dictionary
 └── tools/                 model.py → build.sh regenerates the SQL, ERD, dictionary and demo data
 ```

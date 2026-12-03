@@ -121,7 +121,16 @@ function notification_link(array $n, array $me): string
     if (in_array('CUSTOMER', $codes, true) && (int) (row_by('orders', 'order_id', $n['order_id'])['customer_id'] ?? 0) === (int) $me['user_id']) {
         return url('pages/customer/orders.php?id=' . $n['order_id']);
     }
-    return in_array('STAFF', $codes, true) ? url('pages/staff/orders.php?id=' . $n['order_id']) : '#';
+    return order_open_url((int) $n['order_id']);
+}
+
+/** Where staff-side links to an order go: the Orders board (staff), else Order history (supervisors), else nowhere. */
+function order_open_url(int $orderId): string
+{
+    if (can_open('staff.orders')) {
+        return page_url('staff.orders') . '?id=' . $orderId;
+    }
+    return can_open('staff.history') ? page_url('staff.history') . '?id=' . $orderId : '#';
 }
 
 /** Buttons to view and download an order's receipt (pages/receipt.php). */

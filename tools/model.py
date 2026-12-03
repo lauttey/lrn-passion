@@ -62,7 +62,7 @@ def ARCHIVED(desc="When the row was archived (NULL = in use). Nothing is ever de
 
 # Tables an admin can both archive (restorable from Manage → Archive) and delete (hidden for good, kept as a record).
 ARCHIVE_AND_DELETE = ("users", "categories", "products", "addon_groups", "site_sections", "carousel_slides",
-                      "site_events", "gallery_photos", "inventory_batches")
+                      "site_events", "gallery_photos", "inventory_batches", "stations")
 
 
 def ARCHIVED_RESTORABLE():
@@ -97,7 +97,7 @@ def add(t):
 
 # ───────────────────────────── Users & access ─────────────────────────────
 add(Table("users", "access",
-    "Every person with an account. Customers sign up themselves; admins create Staff and Admin accounts. "
+    "Every person with an account. Customers sign up themselves; admins create Staff, Supervisor and Admin accounts. "
     "One account can hold several roles (user_roles).",
     [
         ID("user_id"),
@@ -115,11 +115,12 @@ add(Table("users", "access",
     ]))
 
 add(Table("roles", "access",
-    "The three roles: Customer, Staff and Admin. The left-side navigation shows the pages of every role "
-    "the user holds, and each page checks the role again on the server.",
+    "The four roles: Customer, Staff, Supervisor (runs the café day to day: today, analytics, order history, inventory, "
+    "schedule and grades, home page, menu) and Admin (stations, users, settings, activity log). The left-side "
+    "navigation shows the pages of every role the user holds, and each page checks the role again on the server.",
     [
         ID("role_id"),
-        Col("role_code", "NVARCHAR(20)", unique=True, check=enum("CUSTOMER", "STAFF", "ADMIN"),
+        Col("role_code", "NVARCHAR(20)", unique=True, check=enum("CUSTOMER", "STAFF", "ADMIN", "SUPERVISOR"),
             desc="Code the PHP page guards check"),
         Col("role_name", "NVARCHAR(50)", desc="Name shown on screen"),
         Col("description", "NVARCHAR(255)", null=True, desc="What the role can do"),
@@ -127,7 +128,7 @@ add(Table("roles", "access",
     ]))
 
 add(Table("user_roles", "access",
-    "Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Admin.",
+    "Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Supervisor.",
     [
         ID("user_role_id"),
         Col("user_id", "INT", fk=("users", "user_id"), desc="The user"),
@@ -165,22 +166,22 @@ add(Table("scholars", "foundation",
         Col("training_end", "DATE", desc="Personal expected end date"),
         Col("training_status", "NVARCHAR(20)", default="'IN_TRAINING'",
             check=enum("IN_TRAINING", "ON_LEAVE", "GRADUATED", "DROPPED"), desc="Current training status"),
-        Col("remarks", "NVARCHAR(500)", null=True, desc="Notes from the trainers (admins)"),
+        Col("remarks", "NVARCHAR(500)", null=True, desc="Notes from the trainer (supervisor)"),
         CREATED(), UPDATED(), ARCHIVED(),
     ],
     checks=[("dates", "training_end > training_start")]))
 
 add(Table("stations", "foundation",
     "Work stations a staff member can cover in a day (Barista bar, Cashier, Oven, Dine-in service, Runner…). "
-    "Shown as the day's roles on the schedule.",
+    "Shown as the day's roles on the schedule. Admins add, edit, reorder, archive and delete them on Manage → Stations.",
     [
         ID("station_id"),
         Col("station_name", "NVARCHAR(60)", unique=True, desc="Station name"),
         Col("short_name", "NVARCHAR(12)", desc="Short label for small schedule cells"),
         Col("color_hex", "NVARCHAR(7)", desc="Chip color on the schedule"),
         Col("description", "NVARCHAR(255)", null=True, desc="What the station does"),
-        Col("sort_order", "INT", default="0", desc="Order shown"),
-        ARCHIVED(),
+        Col("sort_order", "INT", default="0", desc="Order shown, and the order of the Automatic rotation"),
+        ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
 add(Table("shifts", "foundation",
@@ -203,15 +204,19 @@ add(Table("duty_assignments", "foundation",
         Col("duty_date", "DATE", desc="Day of the assignment"),
         Col("duty_type", "NVARCHAR(10)", default="'WORK'", check=enum("WORK", "LEAVE"),
             desc="WORK = on shift, LEAVE = on leave (no grade)"),
-        Col("shift_id", "INT", null=True, fk=("shifts", "shift_id"), desc="Shift worked (NULL on leave)"),
+        Col("shift_id", "INT", null=True, fk=("shifts", "shift_id"), desc="Shift worked (NULL on leave, or for custom hours)"),
+        Col("start_time", "TIME(0)", null=True, desc="Custom hours: start (only when no shift is picked)"),
+        Col("end_time", "TIME(0)", null=True, desc="Custom hours: end (after start_time)"),
+        Col("is_whole_day", "BIT", default="0",
+            desc="1 = whole day: the café's opening to closing time on that date (start/end_time keep the hours when it was set)"),
         Col("notes", "NVARCHAR(255)", null=True, desc="Notes for the day or the leave reason"),
-        Col("assigned_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who made the assignment"),
+        Col("assigned_by", "INT", null=True, fk=("users", "user_id"), desc="Supervisor who made the assignment"),
         Col("is_automatic", "BIT", default="0",
             desc="1 = filled in by the day's Automatic option (next station in the rotation); 0 = set by hand"),
         CREATED(), UPDATED(), ARCHIVED(),
     ],
     uniques=[("staff_id", "duty_date")],
-    checks=[("shift", "duty_type = 'LEAVE' OR shift_id IS NOT NULL")]))
+    checks=[("shift", "duty_type = 'LEAVE' OR shift_id IS NOT NULL OR (start_time IS NOT NULL AND end_time IS NOT NULL AND end_time > start_time)")]))
 
 add(Table("duty_assignment_stations", "foundation",
     "The stations a staff member covers on one day, e.g. Barista bar and Dine-in service (many-to-many).",
@@ -224,24 +229,24 @@ add(Table("duty_assignment_stations", "foundation",
     uniques=[("assignment_id", "station_id")]))
 
 add(Table("schedule_days", "foundation",
-    "Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous "
+    "Days a supervisor set to Automatic on Schedule & grades: everyone's duty that day continues from their previous "
     "work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand.",
     [
         Col("duty_date", "DATE", pk=True, desc="The day"),
         Col("is_automatic", "BIT", default="1", desc="1 = Automatic is on for this day"),
-        Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Admin who last switched it"),
+        Col("updated_by", "INT", null=True, fk=("users", "user_id"), desc="Supervisor who last switched it"),
         Col("updated_at", "DATETIME2(0)", default="SYSDATETIME()", desc="When it was last switched"),
     ]))
 
 add(Table("duty_grades", "foundation",
-    "The daily 0–100 grade an admin gives a staff member once their shift has ended. Days on leave are not graded.",
+    "The daily 0–100 grade a supervisor gives a staff member once their shift has ended. Days on leave are not graded.",
     [
         ID("grade_id"),
         Col("assignment_id", "INT", unique=True, fk=("duty_assignments", "assignment_id"), card="0..1",
             desc="The shift graded (one grade per shift)"),
         Col("grade", "TINYINT", desc="0 to 100"),
         Col("remarks", "NVARCHAR(500)", null=True, desc="Feedback for the scholar"),
-        Col("graded_by", "INT", fk=("users", "user_id"), desc="Admin (trainer) who graded"),
+        Col("graded_by", "INT", fk=("users", "user_id"), desc="Supervisor (trainer) who graded"),
         Col("graded_at", "DATETIME2(0)", default="SYSDATETIME()", desc="When the grade was given"),
         UPDATED(),
     ],

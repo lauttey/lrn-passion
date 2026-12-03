@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Admin users: add a Staff or Admin account, edit an account (roles stack:
-   Customer + Staff + Admin), scholar details for staff, delete (soft).
+   Admin users: add a Staff, Supervisor or Admin account, edit an account (roles stack:
+   Customer + Staff + Supervisor + Admin), scholar details for staff, delete (soft).
    ========================================================================== */
 (function () {
   "use strict";
@@ -26,7 +26,8 @@
       "</div>" +
       "<h3 class='pe-h'>Roles <small>One account can hold more than one role</small></h3><div class='role-boxes'>" +
       "<label class='role-box check'><input type='checkbox' name='roles' value='STAFF'" + (has("STAFF") ? " checked" : "") + "><span><strong>Staff</strong><small>Orders board, POS, inventory and the café schedule</small></span></label>" +
-      "<label class='role-box check'><input type='checkbox' name='roles' value='ADMIN'" + (has("ADMIN") ? " checked" : "") + (u.user_id === P.me ? " disabled" : "") + "><span><strong>Admin</strong><small>Trainers: schedule and grades, home page, menu, users, settings</small></span></label>" +
+      "<label class='role-box check'><input type='checkbox' name='roles' value='SUPERVISOR'" + (has("SUPERVISOR") ? " checked" : "") + "><span><strong>Supervisor</strong><small>Runs the café: today, analytics, order history, inventory, schedule and grades, home page, menu</small></span></label>" +
+      "<label class='role-box check'><input type='checkbox' name='roles' value='ADMIN'" + (has("ADMIN") ? " checked" : "") + (u.user_id === P.me ? " disabled" : "") + "><span><strong>Admin</strong><small>Sets Passion up: stations, users, settings, activity log</small></span></label>" +
       "</div>" +
       (u.user_id === P.me && has("ADMIN") ? "<input type='hidden' name='roles' value='ADMIN'><p class='help'>You can't remove your own Admin role.</p>" : "") +
       (has("CUSTOMER") ? "<p class='help' style='margin-top:6px'>Also a customer: they signed up to order online, and that stays.</p>" : "") +
@@ -43,7 +44,7 @@
       "<div class='field'><label for='u-pw'>" + (isNew ? "Temporary password" : "New password <span class='faint'>(leave empty to keep)</span>") + "</label><div class='row'><input class='input' id='u-pw' name='password' type='text' autocomplete='new-password' minlength='8' " + (isNew ? "required" : "") + "><button type='button' class='btn btn-sm' data-gen>Generate</button></div><span class='help'>At least 8 characters with a letter and a number. Share it privately.</span></div>" +
       "<div class='field'><label for='u-st'>Account</label><select class='select' id='u-st' name='account_status'" + (u.user_id === P.me ? " disabled" : "") + ">" + [["ACTIVE", "Active, can sign in"], ["INACTIVE", "Inactive"], ["SUSPENDED", "Suspended"]].map(([v, l]) => "<option value='" + v + "'" + (u.account_status === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></div>" +
       "</div><p class='form-error'></p>";
-    const dlg = App.dialog({ title: isNew ? "Add a staff or admin account" : "Edit " + u.first_name + " " + u.last_name, wide: true, body, autofocus: isNew,
+    const dlg = App.dialog({ title: isNew ? "Add a staff, supervisor or admin account" : "Edit " + u.first_name + " " + u.last_name, wide: true, body, autofocus: isNew,
       actions: ["<button type='button' class='btn' data-x>Cancel</button>", "<button type='submit' class='btn btn-primary'>" + (isNew ? "Create account" : "Save changes") + "</button>"] });
     const f = dlg.form;
     const staffBox = f.querySelector("[name=roles][value=STAFF]");

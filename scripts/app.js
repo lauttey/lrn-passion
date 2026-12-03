@@ -48,7 +48,16 @@
 
   async function handle(res) {
     let data = null;
-    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    const text = await res.text().catch(() => "");
+    try { data = JSON.parse(text); } catch (e) {
+      // the server may have added text before or after the JSON (a PHP warning, a log line): find the JSON reply in
+      // it, and log the whole thing for whoever debugs it
+      const at = text.indexOf('{"ok"');
+      for (let end = text.lastIndexOf("}"); at >= 0 && end > at && !data; end = text.lastIndexOf("}", end - 1)) {
+        try { data = JSON.parse(text.slice(at, end + 1)); } catch (e2) { /* try a shorter piece */ }
+      }
+      console.error("Unexpected reply from the server (" + res.status + "):", text.slice(0, 1500));
+    }
     if (!data) throw new Error("The server sent an unexpected reply (" + res.status + ").");
     if (!data.ok) {
       if (res.status === 401) setTimeout(() => location.reload(), 1200);
@@ -227,7 +236,7 @@
     const name = btn.dataset.name || "this";
     const note = btn.dataset.note ? " " + btn.dataset.note : "";
     const ask = {
-      archive: { title: "Archive " + name + "?", text: "It's hidden everywhere until an admin restores it from Manage → Archive." + note, confirm: "Archive" },
+      archive: { title: "Archive " + name + "?", text: "It's hidden everywhere until someone restores it from the Archive page." + note, confirm: "Archive" },
       delete: { title: "Are you sure you want to delete " + name + "?", text: "It's gone for good: it can't be restored from the app. The database keeps it as a record." + note, confirm: "Delete", danger: true },
       restore: null,
     }[mode];

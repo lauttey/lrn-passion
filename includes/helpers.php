@@ -170,9 +170,20 @@ function csrf_ok(?string $token): bool
 
 function json_out($data, int $status = 200): void
 {
+    if (defined('API_BUFFERED')) {   // api/_api.php: drop stray output (PHP warnings) so the reply stays valid JSON
+        $stray = '';
+        while (ob_get_level() > 0) {
+            $stray .= (string) ob_get_clean();
+        }
+        if (trim($stray) !== '') {
+            error_log('API reply: dropped stray output: ' . mb_substr(trim(strip_tags($stray)), 0, 500));
+        }
+    }
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    // never an empty reply: text that isn't valid UTF-8 (e.g. a Windows error message) is replaced, not fatal
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
+        ?: '{"ok":false,"error":"The server could not write its reply."}';
     exit;
 }
 
@@ -233,7 +244,7 @@ function rows_where(string $table, string $column, $value): array
 
 /**
  * Archive and delete. Nothing is ever removed from the database:
- *   - archived (archived_at set): hidden, and an admin can restore it from Manage → Archive;
+ *   - archived (archived_at set): hidden, and it can be restored from the Archive page;
  *   - deleted (deleted_at set): hidden for good; it stays in the database as a record only.
  * Rows of tables without deleted_at (history rows such as a role taken away) only use archived_at.
  */

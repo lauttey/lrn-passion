@@ -129,6 +129,7 @@ details.dropdown > summary::-webkit-details-marker { display: none; }
 .role-chip { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: var(--r-pill); font-size: var(--fs-12); font-weight: 700; margin-right: 4px; }
 .role-customer { background: #efe9eb; color: var(--ink-2); }
 .role-staff { background: var(--blush); color: var(--rose-deep); }
+.role-supervisor { background: var(--rose-deep); color: #fff; }
 .role-admin { background: var(--noir); color: #fff; }
 .station { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: var(--r-pill); font-size: var(--fs-12); font-weight: 700;
   color: color-mix(in srgb, var(--st) 85%, black); background: color-mix(in srgb, var(--st) 14%, white); white-space: nowrap; }
@@ -649,6 +650,8 @@ button.duty-off svg { width: 16px; height: 16px; }
 .rate-pill svg { width: 12px; height: 12px; }
 .rate-pill:hover { background: var(--rose-deep); }
 .sched-legend { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+.sched-legend-wrap { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.sched-legend-wrap > a { margin-top: 12px; }
 .legend-leave { display: inline-flex; padding: 1px 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-pill); min-height: 0; }
 .week-nav { display: flex; align-items: center; gap: 4px; }
 .week-nav .week { font-weight: 800; color: var(--noir); min-width: 170px; text-align: center; }
@@ -864,7 +867,7 @@ button.grade-pill:hover .grade-edit-ico, button.grade-pill:focus-visible .grade-
 .range-picker { display: inline-flex; }
 
 /* ---------- users ---------- */
-.role-boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.role-boxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .role-box { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: #fff; }
 .role-box:has(input:checked) { border-color: var(--rose); background: #fff8fb; }
 .scholar-fields { margin-top: 4px; padding: 14px; border-radius: var(--r-md); background: var(--canvas); border: 1px solid var(--line); }
@@ -1522,6 +1525,21 @@ button.gs-col:hover .gs-fill { filter: brightness(1.12); }
 .arch-row strong { display: block; }
 .arch-row small { display: block; margin-top: 2px; }
 @media (max-width: 640px) { .arch-row { flex-wrap: wrap; } .arch-row .grow { flex-basis: 100%; order: -1; } }
+
+/* Manage → Stations (pages/admin/stations.php) */
+.station-row { scroll-margin-top: 90px; }
+.station-row:target { background: color-mix(in srgb, var(--ok, #3F7A4E) 6%, white); }
+.station-row strong .station { margin-left: 6px; vertical-align: 1px; }
+.station-order { flex: none; width: 26px; text-align: center; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.station-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--st); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st) 18%, white); }
+.station-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.station-color { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; background: var(--st); box-shadow: 0 0 0 1px var(--line-strong); cursor: pointer; padding: 0; }
+.station-color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--st); }
+.station-color:focus-visible { outline: none; box-shadow: var(--ring); }
+.station-color-custom { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); cursor: pointer; }
+.station-color-custom input { width: 44px; height: 44px; margin: -8px; border: 0; padding: 0; cursor: pointer; background: none; }
+.station-preview { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 640px) { .station-row .station-order { display: none; } }
 .tabs a svg, .tabs button svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
 
 /* ---------- icon picker (How to order steps) ---------- */
@@ -1785,3 +1803,11 @@ body.is-moving-duty .duty-off.is-drop { outline-color: var(--rose); background: 
 .pop-skeleton { display: grid; gap: 12px; padding: 4px 0; }
 .pop-skeleton .skeleton { display: block; }
 .is-loading { opacity: .55; pointer-events: none; transition: opacity .15s; }
+
+/* ── Schedule: Whole day and Custom hours ─────────────────── */
+.custom-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)) 1fr; align-items: end; gap: 10px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: #fffafc; }
+.custom-hours[hidden] { display: none; }
+.custom-hours .field { margin: 0; }
+.custom-hours-len { margin: 0 0 10px; }
+.choice.is-disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 560px) { .shift-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } .custom-hours { grid-template-columns: 1fr 1fr; } .custom-hours-len { grid-column: 1 / -1; margin: 0; } }

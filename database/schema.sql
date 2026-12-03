@@ -65,7 +65,7 @@ DROP TABLE IF EXISTS dbo.lrnpassion_users;
 GO
 
 /* ---- lrnpassion_users — Users & access ----
-   Every person with an account. Customers sign up themselves; admins create Staff and Admin accounts. One account can hold several roles (user_roles). */
+   Every person with an account. Customers sign up themselves; admins create Staff, Supervisor and Admin accounts. One account can hold several roles (user_roles). */
 CREATE TABLE dbo.lrnpassion_users (
     user_id INT IDENTITY(1,1) NOT NULL,
     first_name NVARCHAR(50) NOT NULL,
@@ -89,7 +89,7 @@ CREATE UNIQUE INDEX UX_lrnpassion_users_email ON dbo.lrnpassion_users (email) WH
 GO
 
 /* ---- lrnpassion_roles — Users & access ----
-   The three roles: Customer, Staff and Admin. The left-side navigation shows the pages of every role the user holds, and each page checks the role again on the server. */
+   The four roles: Customer, Staff, Supervisor (runs the café day to day: today, analytics, order history, inventory, schedule and grades, home page, menu) and Admin (stations, users, settings, activity log). The left-side navigation shows the pages of every role the user holds, and each page checks the role again on the server. */
 CREATE TABLE dbo.lrnpassion_roles (
     role_id INT IDENTITY(1,1) NOT NULL,
     role_code NVARCHAR(20) NOT NULL,
@@ -98,12 +98,12 @@ CREATE TABLE dbo.lrnpassion_roles (
     created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_roles_created_at DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_lrnpassion_roles PRIMARY KEY (role_id),
     CONSTRAINT UQ_lrnpassion_roles_role_code UNIQUE (role_code),
-    CONSTRAINT CK_lrnpassion_roles_role_code CHECK (role_code IN ('CUSTOMER', 'STAFF', 'ADMIN'))
+    CONSTRAINT CK_lrnpassion_roles_role_code CHECK (role_code IN ('CUSTOMER', 'STAFF', 'ADMIN', 'SUPERVISOR'))
 );
 GO
 
 /* ---- lrnpassion_user_roles — Users & access ----
-   Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Admin. */
+   Which roles each user holds (many-to-many). Roles stack: a scholar can be Staff and Customer, a trainer Staff and Supervisor. */
 CREATE TABLE dbo.lrnpassion_user_roles (
     user_role_id INT IDENTITY(1,1) NOT NULL,
     user_id INT NOT NULL,
@@ -167,7 +167,7 @@ CREATE UNIQUE INDEX UX_lrnpassion_scholars_scholar_no ON dbo.lrnpassion_scholars
 GO
 
 /* ---- lrnpassion_stations — Scholars & schedule ----
-   Work stations a staff member can cover in a day (Barista bar, Cashier, Oven, Dine-in service, Runner…). Shown as the day's roles on the schedule. */
+   Work stations a staff member can cover in a day (Barista bar, Cashier, Oven, Dine-in service, Runner…). Shown as the day's roles on the schedule. Admins add, edit, reorder, archive and delete them on Manage → Stations. */
 CREATE TABLE dbo.lrnpassion_stations (
     station_id INT IDENTITY(1,1) NOT NULL,
     station_name NVARCHAR(60) NOT NULL,
@@ -176,9 +176,10 @@ CREATE TABLE dbo.lrnpassion_stations (
     description NVARCHAR(255) NULL,
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_stations_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_stations PRIMARY KEY (station_id)
 );
-CREATE UNIQUE INDEX UX_lrnpassion_stations_station_name ON dbo.lrnpassion_stations (station_name) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX UX_lrnpassion_stations_station_name ON dbo.lrnpassion_stations (station_name) WHERE deleted_at IS NULL;
 GO
 
 /* ---- lrnpassion_shifts — Scholars & schedule ----
@@ -203,6 +204,9 @@ CREATE TABLE dbo.lrnpassion_duty_assignments (
     duty_date DATE NOT NULL,
     duty_type NVARCHAR(10) NOT NULL CONSTRAINT DF_lrnpassion_duty_assignments_duty_type DEFAULT ('WORK'),
     shift_id INT NULL,
+    start_time TIME(0) NULL,
+    end_time TIME(0) NULL,
+    is_whole_day BIT NOT NULL CONSTRAINT DF_lrnpassion_duty_assignments_is_whole_day DEFAULT (0),
     notes NVARCHAR(255) NULL,
     assigned_by INT NULL,
     is_automatic BIT NOT NULL CONSTRAINT DF_lrnpassion_duty_assignments_is_automatic DEFAULT (0),
@@ -211,7 +215,7 @@ CREATE TABLE dbo.lrnpassion_duty_assignments (
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_duty_assignments PRIMARY KEY (assignment_id),
     CONSTRAINT CK_lrnpassion_duty_assignments_duty_type CHECK (duty_type IN ('WORK', 'LEAVE')),
-    CONSTRAINT CK_lrnpassion_duty_assignments_shift CHECK (duty_type = 'LEAVE' OR shift_id IS NOT NULL),
+    CONSTRAINT CK_lrnpassion_duty_assignments_shift CHECK (duty_type = 'LEAVE' OR shift_id IS NOT NULL OR (start_time IS NOT NULL AND end_time IS NOT NULL AND end_time > start_time)),
     CONSTRAINT FK_lrnpassion_duty_assignments_staff_id FOREIGN KEY (staff_id) REFERENCES dbo.lrnpassion_users (user_id),
     CONSTRAINT FK_lrnpassion_duty_assignments_shift_id FOREIGN KEY (shift_id) REFERENCES dbo.lrnpassion_shifts (shift_id),
     CONSTRAINT FK_lrnpassion_duty_assignments_assigned_by FOREIGN KEY (assigned_by) REFERENCES dbo.lrnpassion_users (user_id)
@@ -239,7 +243,7 @@ CREATE UNIQUE INDEX UX_lrnpassion_duty_assignment_stations_assignment_id_station
 GO
 
 /* ---- lrnpassion_schedule_days — Scholars & schedule ----
-   Days an admin set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand. */
+   Days a supervisor set to Automatic on Schedule & grades: everyone's duty that day continues from their previous work day (same shift, next station in the rotation). Days not listed, or with is_automatic = 0, are set by hand. */
 CREATE TABLE dbo.lrnpassion_schedule_days (
     duty_date DATE NOT NULL,
     is_automatic BIT NOT NULL CONSTRAINT DF_lrnpassion_schedule_days_is_automatic DEFAULT (1),
@@ -252,7 +256,7 @@ CREATE INDEX IX_lrnpassion_schedule_days_updated_by ON dbo.lrnpassion_schedule_d
 GO
 
 /* ---- lrnpassion_duty_grades — Scholars & schedule ----
-   The daily 0–100 grade an admin gives a staff member once their shift has ended. Days on leave are not graded. */
+   The daily 0–100 grade a supervisor gives a staff member once their shift has ended. Days on leave are not graded. */
 CREATE TABLE dbo.lrnpassion_duty_grades (
     grade_id INT IDENTITY(1,1) NOT NULL,
     assignment_id INT NOT NULL,

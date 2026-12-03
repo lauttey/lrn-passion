@@ -3,7 +3,7 @@
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
-    $me = api_require_role('STAFF', 'ADMIN');
+    $me = api_require_role('STAFF', 'SUPERVISOR');
     switch ($in['action'] ?? '') {
         case 'advance':
             return advance_order($me, (int) ($in['order_id'] ?? 0), !empty($in['runner_id']) ? (int) $in['runner_id'] : null);

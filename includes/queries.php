@@ -819,6 +819,31 @@ function week_start(string $date): string
 }
 
 /** Has this duty's shift ended (so it can be graded)? */
+/**
+ * The hours a duty runs: its shift, or for custom hours (no shift picked) a stand-in shift named "Custom"
+ * with the duty's own start and end. Null on leave. $shifts = index_by(rows('shifts'), 'shift_id') when at hand.
+ */
+function duty_shift(array $a, ?array $shifts = null): ?array
+{
+    if ($a['duty_type'] !== 'WORK') {
+        return null;
+    }
+    if (!empty($a['shift_id'])) {
+        return $shifts !== null ? ($shifts[$a['shift_id']] ?? null) : row_by('shifts', 'shift_id', (int) $a['shift_id']);
+    }
+    if (!empty($a['is_whole_day'])) {
+        // the café's hours on that date (a half day or special hours count); the saved hours if it's closed now
+        $day = cafe_day($a['duty_date']);
+        $from = $day['open'] ? substr((string) $day['from'], 0, 5) . ':00' : $a['start_time'];
+        $to = $day['open'] ? substr((string) $day['to'], 0, 5) . ':00' : $a['end_time'];
+        return $from && $to ? ['shift_id' => null, 'shift_name' => 'Whole day', 'start_time' => $from, 'end_time' => $to, 'is_custom' => true, 'is_whole_day' => true] : null;
+    }
+    if (!empty($a['start_time']) && !empty($a['end_time'])) {
+        return ['shift_id' => null, 'shift_name' => 'Custom', 'start_time' => $a['start_time'], 'end_time' => $a['end_time'], 'is_custom' => true];
+    }
+    return null;
+}
+
 function shift_ended(array $a, ?array $shift): bool
 {
     if ($a['duty_type'] !== 'WORK' || !$shift) {
@@ -850,7 +875,7 @@ function schedule_week(string $monday, ?int $onlyUser = null): array
         if ($a['duty_date'] < $days[0] || $a['duty_date'] > $days[6]) {
             continue;
         }
-        $a['shift'] = $a['shift_id'] ? ($shifts[$a['shift_id']] ?? null) : null;
+        $a['shift'] = duty_shift($a, $shifts);
         $sts = [];
         foreach ($links[$a['assignment_id']] ?? [] as $l) {
             if (isset($stations[$l['station_id']])) {
@@ -967,7 +992,7 @@ function staff_grade_summary(int $userId, array $f = []): array
         if (($stationId && !in_array($stationId, $stIds, true)) || ($shiftId && (int) $a['shift_id'] !== $shiftId)) {
             continue;
         }
-        $shift = $a['shift_id'] ? ($shifts[$a['shift_id']] ?? null) : null;
+        $shift = duty_shift($a, $shifts);
         if ($g) {
             $cafe[] = (int) $g['grade'];
         }
@@ -995,7 +1020,7 @@ function staff_grade_summary(int $userId, array $f = []): array
             'grade' => (int) $g['grade'],
             'remarks' => (string) ($g['remarks'] ?? ''),
             'grader' => user_name((int) $g['graded_by']),
-            'shift_id' => $shift ? (int) $shift['shift_id'] : null,
+            'shift_id' => $shift ? ($shift['shift_id'] ? (int) $shift['shift_id'] : (!empty($shift['is_whole_day']) ? 'whole' : 'custom')) : null,
             'shift' => $shift['shift_name'] ?? '',
             'stations' => array_map(fn ($s) => ['id' => (int) $s['station_id'], 'name' => $s['station_name'], 'short' => $s['short_name'], 'color' => $s['color_hex']], $sts),
         ];
@@ -1417,7 +1442,7 @@ function users_full(): array
                 $u['roles'][] = $roles[$l['role_id']]['role_code'];
             }
         }
-        usort($u['roles'], fn ($a, $b) => array_search($a, ['CUSTOMER', 'STAFF', 'ADMIN']) <=> array_search($b, ['CUSTOMER', 'STAFF', 'ADMIN']));
+        usort($u['roles'], fn ($a, $b) => array_search($a, array_keys(ROLE_LABELS)) <=> array_search($b, array_keys(ROLE_LABELS)));
         $s = $scholars[$u['user_id']] ?? null;
         if ($s) {
             $s['batch'] = $batches[$s['batch_id']] ?? null;

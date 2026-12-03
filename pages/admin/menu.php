@@ -42,7 +42,7 @@ function manage_tools(array $p): string
 }
 
 $active = 'admin.menu';
-$page_title = 'Menu';
+$page_title = 'Manage Menu';
 $page_subtitle = count(array_filter($all, fn ($p) => !$p['is_archived'] && !$p['category_archived'])) . ' products in ' . count($live) . ' categories · ' . count(featured_products()) . ' featured';
 $page_actions = '<button type="button" class="btn btn-primary" data-add-category>' . icon('plus') . '<span class="btn-label">Add category</span></button>';
 $page_js = ['scripts/pages/menu-admin.js'];
@@ -74,7 +74,7 @@ require ROOT_PATH . '/components/app-start.php';
 </nav>
 
 <?php if (!$live): ?>
-<div class="panel"><?= empty_state('No categories yet', 'Add a category first (for example Breads or Coffee), then add products to it. Archived categories are in Manage → Archive.',
+<div class="panel"><?= empty_state('No categories yet', 'Add a category first (for example Breads or Coffee), then add products to it. Archived categories are on the Archive page.',
     '<button type="button" class="btn btn-primary" data-add-category>' . icon('plus') . 'Add category</button>', 'menu-book') ?></div>
 <?php endif; ?>
 <?php foreach ($live as $i => $c):

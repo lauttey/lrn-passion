@@ -76,7 +76,7 @@ function step_row(array $st = []): string
 $labels = ['IMAGE' => 'Photo', 'VIDEO' => 'Video', 'PRODUCT' => 'Product'];
 
 $active = 'admin.home';
-$page_title = 'Home page';
+$page_title = 'Manage Home Page';
 $page_subtitle = count($live) . ' sections · changes show on the live page right away';
 $page_actions = '<a class="btn" href="' . e(url('index.php')) . '" target="_blank" rel="noopener">' . icon('external') . '<span class="btn-label">Open the home page</span></a>';
 $page_js = ['scripts/pages/home-builder.js'];
@@ -162,7 +162,7 @@ require ROOT_PATH . '/components/app-start.php';
                         <?php elseif ($s['section_type'] === 'VISIT'): ?>
                             <p class="notice"><?= icon('info') ?><span>Hours, address, phone and the map pin come from <a href="<?= e(page_url('admin.settings')) ?>">Settings</a>.</span></p>
                         <?php elseif ($s['section_type'] === 'MENU'): ?>
-                            <p class="notice"><?= icon('info') ?><span>Only the design changes here. Products, prices and photos come from <a href="<?= e(page_url('admin.menu')) ?>">Menu</a>, and availability from Inventory.</span></p>
+                            <p class="notice"><?= icon('info') ?><span>Only the design changes here. Products, prices and photos come from <a href="<?= e(page_url('admin.menu')) ?>">Manage Menu</a>, and availability from Inventory.</span></p>
                         <?php elseif ($s['section_type'] === 'REVIEWS'): ?>
                             <div class="field"><label>Show reviews rated</label><select class="select" name="min_rating" style="max-width:240px">
                                 <?php foreach ([5 => '5 stars only', 4 => '4 stars and up', 3 => '3 stars and up'] as $n => $l): ?><option value="<?= $n ?>"<?= (int) ($set['min_rating'] ?? 4) === $n ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?>

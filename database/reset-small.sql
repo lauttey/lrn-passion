@@ -2,15 +2,17 @@
    La Rose Noire Passion — clear the database and load a small starting set
    Runs in LRNPH_OJT and only touches the lrnpassion_ tables.
    Clears every lrnpassion_ table, restarts their ids, and loads:
-     - 5 accounts (password passion123 for all):
+     - 6 accounts (password passion123 for all):
          admin@passion.test                Admin
+         supervisor@passion.test           Supervisor
          staff@passion.test                Staff (a scholar)
          customer@passion.test             Customer
          kristine.villanueva@passion.test  Staff (a scholar)
          joshua.ramos@passion.test         Staff (a scholar)
      - at least 3 rows in every table; order_statuses and system_settings keep all their rows
      - lrn_buildings: LRN 1 and LRN 2, plus an archived placeholder (the map still shows two)
-   Needs the current table design: run upgrade-soft-delete.sql and then upgrade-archive-delete.sql first if you haven't.
+   Needs the current table design: run upgrade-soft-delete.sql, upgrade-archive-delete.sql, add-station-management.sql
+   and add-supervisor-role.sql first if you haven't.
    ========================================================================== */
 USE LRNPH_OJT;
 GO
@@ -100,32 +102,35 @@ IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_cafe_special_days')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_cafe_special_days', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_cafe_special_days', RESEED, 0) WITH NO_INFOMSGS;
 COMMIT;
 GO
-/* lrnpassion_users: 5 rows */
+/* lrnpassion_users: 6 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_users ON;
 INSERT INTO dbo.lrnpassion_users (user_id, first_name, last_name, email, contact_number, password_hash, account_status, created_by, last_login_at, created_at, updated_at, archived_at, deleted_at) VALUES
   (1, N'Carmela', N'Reyes', N'admin@passion.test', N'0917 555 0102', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', NULL, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL),
   (2, N'Angelo', N'Bautista', N'staff@passion.test', N'0918 555 0201', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL),
   (3, N'Andrea', N'Cruz', N'customer@passion.test', N'0917 555 0301', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL),
   (4, N'Kristine Mae', N'Villanueva', N'kristine.villanueva@passion.test', N'0918 555 0202', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL),
-  (5, N'Joshua', N'Ramos', N'joshua.ramos@passion.test', N'0918 555 0203', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL);
+  (5, N'Joshua', N'Ramos', N'joshua.ramos@passion.test', N'0918 555 0203', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL),
+  (6, N'Teresa', N'Valdez', N'supervisor@passion.test', N'0917 555 0105', N'$2y$10$E1RQz1zSGqnXoSzjr0lcHeryF.dTORRyL0iyYBfqDOGiJ.U.0P7qG', N'ACTIVE', 1, NULL, N'2026-11-03 09:00:00', NULL, NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_users OFF;
 GO
-/* lrnpassion_roles: 3 rows */
+/* lrnpassion_roles: 4 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_roles ON;
 INSERT INTO dbo.lrnpassion_roles (role_id, role_code, role_name, description, created_at) VALUES
   (1, N'CUSTOMER', N'Customer', N'Orders from the menu, follows their orders and chats with the café about them.', N'2026-01-12 08:00:00'),
   (2, N'STAFF', N'Staff', N'Works the counter: incoming orders, POS, inventory batches and the café schedule.', N'2026-01-12 08:00:00'),
-  (3, N'ADMIN', N'Admin', N'Runs Passion: analytics, schedule and grades, home page, menu, users and settings.', N'2026-01-12 08:00:00');
+  (3, N'ADMIN', N'Admin', N'Sets Passion up: stations, user accounts, settings and the activity log.', N'2026-01-12 08:00:00'),
+  (4, N'SUPERVISOR', N'Supervisor', N'Runs the café day to day: today, analytics, order history, inventory, schedule and grades, home page, menu and the archive.', N'2026-01-12 08:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_roles OFF;
 GO
-/* lrnpassion_user_roles: 5 rows */
+/* lrnpassion_user_roles: 6 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_user_roles ON;
 INSERT INTO dbo.lrnpassion_user_roles (user_role_id, user_id, role_id, assigned_by, assigned_at, archived_at) VALUES
   (1, 1, 3, NULL, N'2026-11-03 09:00:00', NULL),
   (2, 2, 2, 1, N'2026-11-03 09:00:00', NULL),
   (3, 3, 1, 1, N'2026-11-03 09:00:00', NULL),
   (4, 4, 2, 1, N'2026-11-03 09:00:00', NULL),
-  (5, 5, 2, 1, N'2026-11-03 09:00:00', NULL);
+  (5, 5, 2, 1, N'2026-11-03 09:00:00', NULL),
+  (6, 6, 4, 1, N'2026-11-03 09:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_user_roles OFF;
 GO
 /* lrnpassion_scholar_batches: 3 rows */
@@ -146,10 +151,10 @@ SET IDENTITY_INSERT dbo.lrnpassion_scholars OFF;
 GO
 /* lrnpassion_stations: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_stations ON;
-INSERT INTO dbo.lrnpassion_stations (station_id, station_name, short_name, color_hex, description, sort_order, archived_at) VALUES
-  (1, N'Barista bar', N'Bar', N'#7A4A2A', N'Espresso drinks, tea and juices', 1, NULL),
-  (2, N'Cashier', N'Cash', N'#C8336B', N'POS, phone orders and payments', 2, NULL),
-  (3, N'Oven & bread', N'Oven', N'#B07A12', N'Bakes frozen batches and fresh bread', 3, NULL);
+INSERT INTO dbo.lrnpassion_stations (station_id, station_name, short_name, color_hex, description, sort_order, archived_at, deleted_at) VALUES
+  (1, N'Barista bar', N'Bar', N'#7A4A2A', N'Espresso drinks, tea and juices', 1, NULL, NULL),
+  (2, N'Cashier', N'Cash', N'#C8336B', N'POS, phone orders and payments', 2, NULL, NULL),
+  (3, N'Oven & bread', N'Oven', N'#B07A12', N'Bakes frozen batches and fresh bread', 3, NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_stations OFF;
 GO
 /* lrnpassion_shifts: 3 rows */
@@ -162,14 +167,14 @@ SET IDENTITY_INSERT dbo.lrnpassion_shifts OFF;
 GO
 /* lrnpassion_duty_assignments: 7 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments ON;
-INSERT INTO dbo.lrnpassion_duty_assignments (assignment_id, staff_id, duty_date, duty_type, shift_id, notes, assigned_by, is_automatic, created_at, updated_at, archived_at) VALUES
-  (1, 2, N'2026-11-30', N'WORK', 1, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL),
-  (2, 2, N'2026-12-01', N'WORK', 2, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
-  (3, 2, N'2026-12-02', N'WORK', 1, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL),
-  (4, 4, N'2026-12-01', N'WORK', 1, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
-  (5, 4, N'2026-12-02', N'WORK', 2, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL),
-  (6, 5, N'2026-12-01', N'WORK', 2, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
-  (7, 5, N'2026-12-02', N'WORK', 1, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL);
+INSERT INTO dbo.lrnpassion_duty_assignments (assignment_id, staff_id, duty_date, duty_type, shift_id, start_time, end_time, is_whole_day, notes, assigned_by, is_automatic, created_at, updated_at, archived_at) VALUES
+  (1, 2, N'2026-11-30', N'WORK', 1, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-23 16:00:00', NULL, NULL),
+  (2, 2, N'2026-12-01', N'WORK', 2, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
+  (3, 2, N'2026-12-02', N'WORK', 1, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL),
+  (4, 4, N'2026-12-01', N'WORK', 1, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
+  (5, 4, N'2026-12-02', N'WORK', 2, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL),
+  (6, 5, N'2026-12-01', N'WORK', 2, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-24 16:00:00', NULL, NULL),
+  (7, 5, N'2026-12-02', N'WORK', 1, NULL, NULL, NULL, NULL, 1, 0, N'2026-11-25 16:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_duty_assignments OFF;
 GO
 /* lrnpassion_duty_assignment_stations: 7 rows */

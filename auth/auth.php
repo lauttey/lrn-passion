@@ -2,41 +2,48 @@
 /**
  * Sign-in, roles and page access.
  *
- * Roles stack: one account can be Customer, Staff and Admin at once. Each page belongs to one role, the
- * left-side navigation lists the pages of every role the account holds, and every page and API call checks
- * the role again on the server.
+ * Roles stack: one account can be Customer, Staff, Supervisor and Admin at once. Each page belongs to one or more
+ * roles, the left-side navigation lists the pages of every role the account holds, and every page and API call
+ * checks the role again on the server.
+ *   Supervisor  runs the café day to day: Today, Analytics, Order history, Inventory, Schedule & grades,
+ *               Manage Home Page, Manage Menu, and the Archive of menu and home page items
+ *   Admin       sets Passion up: Manage stations, Manage Users, Settings, Activity log, and the Archive of
+ *               stations and accounts
  */
 
-const ROLE_LABELS = ['CUSTOMER' => 'Customer', 'STAFF' => 'Staff', 'ADMIN' => 'Admin'];
+const ROLE_LABELS = ['CUSTOMER' => 'Customer', 'STAFF' => 'Staff', 'SUPERVISOR' => 'Supervisor', 'ADMIN' => 'Admin'];
 
 /**
- * Page registry: key => [label, path, role ('*' = any signed-in user, 'STAFF|ADMIN' = either), nav group, icon].
- * Nav groups: order (Customer), counter (Staff), manage (Admin).
+ * Page registry: key => [label, path, role ('*' = any signed-in user, 'STAFF|SUPERVISOR' = either), nav group, icon].
+ * Nav groups: order (Customer), counter (Staff), supervise (Supervisor), admin (Admin). A page shared by two roles
+ * lists two groups ('counter|supervise'): it shows in the first group whose role the account holds.
  */
 const PAGES = [
     'customer.order'  => ['Menu', 'pages/customer/order.php', 'CUSTOMER', 'order', 'menu-book'],
     'customer.orders' => ['My orders', 'pages/customer/orders.php', 'CUSTOMER', 'order', 'receipt'],
     'staff.orders'    => ['Orders', 'pages/staff/orders.php', 'STAFF', 'counter', 'clipboard'],
     'staff.pos'       => ['POS', 'pages/staff/pos.php', 'STAFF', 'counter', 'register'],
-    'staff.history'   => ['Order history', 'pages/staff/history.php', 'STAFF|ADMIN', 'counter', 'history'],
-    'staff.inventory' => ['Inventory', 'pages/staff/inventory.php', 'STAFF|ADMIN', 'counter', 'box'],
+    'staff.history'   => ['Order history', 'pages/staff/history.php', 'STAFF|SUPERVISOR', 'counter|supervise', 'history'],
+    'staff.inventory' => ['Inventory', 'pages/staff/inventory.php', 'STAFF|SUPERVISOR', 'counter|supervise', 'box'],
     'staff.schedule'  => ['Schedule', 'pages/staff/schedule.php', 'STAFF', 'counter', 'calendar'],
-    'admin.today'     => ['Today', 'pages/admin/today.php', 'ADMIN', 'manage', 'sun'],
-    'admin.analytics' => ['Analytics', 'pages/admin/analytics.php', 'ADMIN', 'manage', 'chart'],
-    'admin.schedule'  => ['Schedule & grades', 'pages/admin/schedule.php', 'ADMIN', 'manage', 'calendar-check'],
-    'admin.home'      => ['Home page', 'pages/admin/home.php', 'ADMIN', 'manage', 'layout'],
-    'admin.menu'      => ['Menu', 'pages/admin/menu.php', 'ADMIN', 'manage', 'menu-book'],
-    'admin.users'     => ['Users', 'pages/admin/users.php', 'ADMIN', 'manage', 'users'],
-    'admin.settings'  => ['Settings', 'pages/admin/settings.php', 'ADMIN', 'manage', 'cog'],
-    'admin.archive'   => ['Archive', 'pages/admin/archive.php', 'ADMIN', 'manage', 'archive'],
-    'admin.activity'  => ['Activity log', 'pages/admin/activity.php', 'ADMIN', 'manage', 'shield'],
+    'admin.today'     => ['Today', 'pages/admin/today.php', 'SUPERVISOR', 'supervise', 'sun'],
+    'admin.analytics' => ['Analytics', 'pages/admin/analytics.php', 'SUPERVISOR', 'supervise', 'chart'],
+    'admin.schedule'  => ['Schedule & grades', 'pages/admin/schedule.php', 'SUPERVISOR', 'supervise', 'calendar-check'],
+    'admin.home'      => ['Manage Home Page', 'pages/admin/home.php', 'SUPERVISOR', 'supervise', 'layout'],
+    'admin.menu'      => ['Manage Menu', 'pages/admin/menu.php', 'SUPERVISOR', 'supervise', 'menu-book'],
+    'admin.stations'  => ['Manage stations', 'pages/admin/stations.php', 'ADMIN', 'admin', 'layers'],
+    'admin.users'     => ['Manage Users', 'pages/admin/users.php', 'ADMIN', 'admin', 'users'],
+    'admin.settings'  => ['Settings', 'pages/admin/settings.php', 'ADMIN', 'admin', 'cog'],
+    'admin.activity'  => ['Activity log', 'pages/admin/activity.php', 'ADMIN', 'admin', 'shield'],
+    'admin.archive'   => ['Archive', 'pages/admin/archive.php', 'SUPERVISOR|ADMIN', 'supervise|admin', 'archive'],
     'account'         => ['My account', 'pages/account.php', '*', null, 'user'],
 ];
 
 const NAV_GROUPS = [
     'order'   => ['label' => 'Order', 'role' => 'CUSTOMER'],
     'counter' => ['label' => 'Counter', 'role' => 'STAFF'],
-    'manage'  => ['label' => 'Manage', 'role' => 'ADMIN'],
+    'supervise' => ['label' => 'Supervise', 'role' => 'SUPERVISOR'],
+    'admin'   => ['label' => 'Admin', 'role' => 'ADMIN'],
 ];
 
 function current_user(bool $fresh = false): ?array
@@ -111,15 +118,27 @@ function page_url(string $key): string
     return url(PAGES[$key][1]);
 }
 
-/** Pages of one nav group the user can open, in order. Staff+Admin accounts use the admin schedule. */
+/** The nav group a page shows in for the signed-in user: the first of its groups whose role they hold. */
+function page_nav_group(string $key): ?string
+{
+    $groups = PAGES[$key][3] ? explode('|', PAGES[$key][3]) : [];
+    foreach ($groups as $g) {
+        if (has_role(NAV_GROUPS[$g]['role'])) {
+            return $g;
+        }
+    }
+    return $groups[0] ?? null;
+}
+
+/** Pages of one nav group the user can open, in order. Staff+Supervisor accounts use Schedule & grades. */
 function nav_group_pages(string $group): array
 {
     $out = [];
     foreach (PAGES as $key => $p) {
-        if ($p[3] !== $group || !can_open($key)) {
+        if (!can_open($key) || page_nav_group($key) !== $group) {
             continue;
         }
-        if ($key === 'staff.schedule' && has_role('ADMIN')) {
+        if ($key === 'staff.schedule' && has_role('SUPERVISOR')) {
             continue;
         }
         $out[$key] = $p;
@@ -212,8 +231,8 @@ function logout_user(): void
 }
 
 /**
- * Where "Order online" and sign-in lead: customers to the Order page, admins to Analytics,
- * staff-only accounts to the POS.
+ * Where "Order online" and sign-in lead: customers to the Order page, supervisors to Today, staff to the POS,
+ * admin-only accounts to Manage Users.
  */
 function landing_url(array $user, ?string $next = null): string
 {
@@ -224,11 +243,14 @@ function landing_url(array $user, ?string $next = null): string
     if (in_array('CUSTOMER', $codes, true)) {
         return page_url('customer.order');
     }
-    if (in_array('ADMIN', $codes, true)) {
+    if (in_array('SUPERVISOR', $codes, true)) {
         return page_url('admin.today');
     }
     if (in_array('STAFF', $codes, true)) {
         return page_url('staff.pos');
+    }
+    if (in_array('ADMIN', $codes, true)) {
+        return page_url('admin.users');
     }
     return url('index.php');
 }

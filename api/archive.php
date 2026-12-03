@@ -1,17 +1,21 @@
 <?php
 /**
- * Archive and delete (admins). archive / restore / delete: { table, id }.
- * Tables: categories, products, addon_groups, users, site_sections, carousel_slides, site_events, gallery_photos.
- * Archive hides a row (restorable from Manage → Archive); delete hides it for good. Nothing leaves the database.
+ * Archive and delete. archive / restore / delete: { table, id }.
+ * Supervisors: categories, products, addon_groups, site_sections, carousel_slides, site_events, gallery_photos.
+ * Admins: users, stations. (archive_role() in includes/actions.php)
+ * Archive hides a row (restorable from the Archive page); delete hides it for good. Nothing leaves the database.
  */
 require __DIR__ . '/_api.php';
 
 api_run(function (array $in) {
-    $me = api_require_role('ADMIN');
+    $me = api_require_role('SUPERVISOR', 'ADMIN');
     $table = (string) ($in['table'] ?? '');
     $id = (int) ($in['id'] ?? 0);
     if (!isset(ARCHIVABLE[$table]) || $table === 'inventory_batches') {
         fail('That list can\'t be changed here.');
+    }
+    if (!has_role(archive_role($table), $me)) {
+        fail('Only ' . (archive_role($table) === 'ADMIN' ? 'an admin' : 'a supervisor') . ' can change that. Ask one.');
     }
     switch ($in['action'] ?? '') {
         case 'archive':

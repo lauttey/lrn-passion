@@ -20,7 +20,7 @@ function move_row(string $table, string $pk, string $col, int $id, int $dir, str
 }
 
 api_run(function (array $in) {
-    $me = api_require_role('ADMIN');
+    $me = api_require_role('SUPERVISOR');
     $id = (int) ($in['id'] ?? 0);
     switch ($in['action'] ?? '') {
         case 'add_section':

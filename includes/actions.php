@@ -707,7 +707,7 @@ function chat_side(array $user, array $order): ?string
     if ((int) $order['customer_id'] === (int) $user['user_id'] && has_role('CUSTOMER', $user)) {
         return 'CUSTOMER';
     }
-    if (has_role('STAFF', $user) || has_role('ADMIN', $user)) {
+    if (has_role('STAFF', $user) || has_role('SUPERVISOR', $user)) {   // the order pages (board, history) belong to these
         return 'STAFF';
     }
     return null;
@@ -895,7 +895,7 @@ function adjust_batch(array $staff, int $batchId, int $newQty, string $reason): 
 // ───────────────────────────── archive, restore, delete ─────────────────────────────
 //
 // Two ways to take something away, and nothing ever leaves the database:
-//   Archive  sets archived_at: hidden everywhere, and an admin can restore it from Manage → Archive.
+//   Archive  sets archived_at: hidden everywhere, and it can be restored from the Archive page (see archive_role()).
 //   Delete   sets deleted_at: hidden for good (also from Archive); the row stays as a record.
 // The tables below have both. [primary key, name column, module, what it is, Archive page group]
 
@@ -908,8 +908,19 @@ const ARCHIVABLE = [
     'carousel_slides' => ['slide_id', 'heading', 'Home page', 'carousel slide', 'Home page'],
     'site_events' => ['event_id', 'title', 'Home page', 'event', 'Home page'],
     'gallery_photos' => ['photo_id', 'caption', 'Home page', 'gallery photo', 'Home page'],
+    'stations' => ['station_id', 'station_name', 'Schedule', 'station', 'Schedule'],
     'inventory_batches' => ['batch_id', 'batch_code', 'Inventory', 'batch', null],   // deleted only, never archived
 ];
+
+/**
+ * Who may archive, restore and delete a table's rows (and see them on the Archive page): accounts and stations
+ * belong to the Admin's pages (Manage Users, Manage stations); everything else to the Supervisor's (Manage Menu,
+ * Manage Home Page).
+ */
+function archive_role(string $table): string
+{
+    return in_array($table, ['users', 'stations'], true) ? 'ADMIN' : 'SUPERVISOR';
+}
 
 /** What to call a row in messages: "Butter croissant", "the Gallery section", "Andrea Cruz". */
 function archive_name(string $table, array $r): string
@@ -944,6 +955,17 @@ function guard_account_tx(StoreTx $tx, array $me, int $id): void
     }
 }
 
+/** The schedule needs at least one station in use, so the last one can't be archived or deleted. */
+function guard_station_tx(StoreTx $tx, int $id): void
+{
+    foreach ($tx->all('stations') as $s) {
+        if ((int) $s['station_id'] !== $id && !is_removed($s)) {
+            return;
+        }
+    }
+    fail('The schedule needs at least one station. Add another station first.');
+}
+
 /**
  * Archive (true) or restore (false) a row. Archived rows are hidden and listed in Manage → Archive.
  * Returns the row's name for the message.
@@ -968,6 +990,9 @@ function set_archived(string $table, int $id, bool $archive, ?array $me = null):
         if ($archive && $table === 'users') {
             guard_account_tx($tx, $me ?? [], $id);
         }
+        if ($archive && $table === 'stations') {
+            guard_station_tx($tx, $id);
+        }
         if (!$archive) {
             // restoring: whatever it belongs to has to be in use, and it goes to the end of its list
             if ($table === 'products') {
@@ -980,7 +1005,7 @@ function set_archived(string $table, int $id, bool $archive, ?array $me = null):
                 }
             }
             $orderCol = ['categories' => 'display_order', 'site_sections' => 'display_order', 'carousel_slides' => 'display_order',
-                'gallery_photos' => 'display_order', 'addon_groups' => 'sort_order'][$table] ?? null;
+                'gallery_photos' => 'display_order', 'addon_groups' => 'sort_order', 'stations' => 'sort_order'][$table] ?? null;
             if ($orderCol) {
                 $changes[$orderCol] = 1 + max(array_merge([0], array_map(fn ($x) => is_removed($x) ? 0 : (int) $x[$orderCol], $tx->all($table))));
             }
@@ -991,6 +1016,10 @@ function set_archived(string $table, int $id, bool $archive, ?array $me = null):
             ['archived_at' => $r['archived_at']], ['archived_at' => $changes['archived_at']]);
         if ($archive && $table === 'products') {
             stop_featuring_tx($tx, $id);
+        }
+        if ($table === 'stations') {
+            // the rotation changed: plan the Automatic days from today on again
+            refresh_auto_days_after($tx, $me, date('Y-m-d', strtotime(today() . ' -1 day')));
         }
         return $name;
     });
@@ -1013,6 +1042,9 @@ function delete_row(string $table, int $id, ?array $me = null): string
         if ($table === 'users') {
             guard_account_tx($tx, $me ?? [], $id);
         }
+        if ($table === 'stations' && !is_removed($r)) {
+            guard_station_tx($tx, $id);
+        }
         $now = now();
         $tx->update($table, [$pk => $id], ['deleted_at' => $now]);
         $extra = '';
@@ -1032,6 +1064,9 @@ function delete_row(string $table, int $id, ?array $me = null): string
         } elseif ($table === 'addon_groups') {
             $tx->update('product_addon_groups', fn ($l) => (int) $l['addon_group_id'] === $id && !is_removed($l), ['archived_at' => $now]);
             $extra = ' (taken off every product; past orders keep their add-ons)';
+        } elseif ($table === 'stations') {
+            $extra = ' (past shifts keep it)';
+            refresh_auto_days_after($tx, $me, date('Y-m-d', strtotime(today() . ' -1 day')));
         }
         audit_tx($tx, 'DELETE', $module, $table, $id, "Deleted {$name}{$extra}", ['deleted_at' => null], ['deleted_at' => $now]);
         return $name;
@@ -1047,8 +1082,8 @@ function stop_featuring_tx(StoreTx $tx, int $productId): void
     }
 }
 
-/** Everything archived, grouped for Manage → Archive, newest first. */
-function archived_items(): array
+/** Everything archived, grouped for the Archive page, newest first. With $me: only what that account's roles may see (archive_role()). */
+function archived_items(?array $me = null): array
 {
     $who = [];
     foreach (rows('audit_logs') as $l) {
@@ -1058,7 +1093,7 @@ function archived_items(): array
     }
     $groups = [];
     foreach (ARCHIVABLE as $table => [$pk, , , $what, $group]) {
-        if ($group === null) {
+        if ($group === null || ($me && !has_role(archive_role($table), $me))) {
             continue;
         }
         foreach (rows($table) as $r) {
@@ -1076,6 +1111,8 @@ function archived_items(): array
                 $item['note'] = ($cat['category_name'] ?? '') . (is_archived($cat) ? ' (archived too: restore it first)' : '');
             } elseif ($table === 'users') {
                 $item['note'] = $r['email'];
+            } elseif ($table === 'stations') {
+                $item['note'] = $r['short_name'] . ($r['description'] ? ' · ' . $r['description'] : '');
             }
             $groups[$group][] = $item;
         }
@@ -1084,9 +1121,101 @@ function archived_items(): array
         usort($g, fn ($a, $b) => strcmp($b['archived_at'], $a['archived_at']));
     }
     unset($g);
-    $order = ['Menu', 'Accounts', 'Home page'];
+    $order = ['Menu', 'Schedule', 'Accounts', 'Home page'];
     uksort($groups, fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
     return $groups;
+}
+
+// ───────────────────────────── stations (Manage → Stations) ─────────────────────────────
+
+/**
+ * Add or edit a station. $in: station_id (0 = new), station_name, short_name, color_hex (#RRGGBB), description.
+ * A new station goes to the end of the list (and of the Automatic rotation). Archive and delete go through api/archive.php.
+ */
+function save_station(array $in): array
+{
+    $id = (int) ($in['station_id'] ?? 0);
+    $name = clean_text($in['station_name'] ?? '', 60);
+    if ($name === '') {
+        fail('Name the station, for example Barista bar.');
+    }
+    $short = clean_text($in['short_name'] ?? '', 12);
+    if ($short === '') {
+        fail('Give the station a short label (up to 12 characters) for the small schedule cells, for example Bar.');
+    }
+    $color = strtoupper(trim((string) ($in['color_hex'] ?? '')));
+    if (!preg_match('/^#[0-9A-F]{6}$/', $color)) {
+        fail('Pick a color for the station.');
+    }
+    $desc = clean_text($in['description'] ?? '', 255) ?: null;
+    foreach (kept_rows('stations') as $st) {   // a deleted station's name can be used again (as a new row)
+        if ((int) $st['station_id'] === $id) {
+            continue;
+        }
+        if (strcasecmp($st['station_name'], $name) === 0) {
+            fail('There is already a station called ' . $st['station_name'] . (is_archived($st) ? ' in Archive. Restore it there instead.' : '.'));
+        }
+        if (!is_removed($st) && strcasecmp($st['short_name'], $short) === 0) {
+            fail('The station ' . $st['station_name'] . ' already uses the short label ' . $st['short_name'] . '. Pick another so the schedule cells stay clear.');
+        }
+    }
+    $row = ['station_name' => $name, 'short_name' => $short, 'color_hex' => $color, 'description' => $desc];
+    return Store::transaction(function (StoreTx $tx) use ($id, $name, $row) {
+        if ($id) {
+            $old = $tx->find('stations', ['station_id' => $id]);
+            if (!$old || is_removed($old)) {
+                fail('That station was not found. It may have been archived or deleted.');
+            }
+            $tx->update('stations', ['station_id' => $id], $row);
+            [$o, $n] = diff_rows($old, $row);
+            if ($o) {
+                audit_tx($tx, 'UPDATE', 'Schedule', 'stations', $id, "Edited the station {$name}", $o, $n);
+            }
+            return ['station_id' => $id];
+        }
+        $max = max(array_merge([0], array_map(fn ($x) => (int) $x['sort_order'], live($tx->all('stations')))));
+        $st = $tx->insert('stations', $row + ['sort_order' => $max + 1, 'archived_at' => null, 'deleted_at' => null]);
+        audit_tx($tx, 'CREATE', 'Schedule', 'stations', $st['station_id'], "Added the station {$name}");
+        refresh_auto_days_after($tx, current_user(), date('Y-m-d', strtotime(today() . ' -1 day')));
+        return ['station_id' => (int) $st['station_id']];
+    });
+}
+
+/** Move a station one place up ($dir < 0) or down in the list, which is also the order of the Automatic rotation. */
+function move_station(int $id, int $dir): void
+{
+    $ids = array_map(fn ($s) => (int) $s['station_id'], sort_by(live_rows('stations'), 'sort_order'));
+    $i = array_search($id, $ids, true);
+    $j = $i === false ? false : $i + ($dir < 0 ? -1 : 1);
+    if ($i === false || $j < 0 || $j >= count($ids)) {
+        fail('That station can\'t move further.');
+    }
+    [$ids[$i], $ids[$j]] = [$ids[$j], $ids[$i]];
+    reorder('stations', 'station_id', 'sort_order', $ids, 'Schedule', 'the stations (and the Automatic rotation)');
+    Store::transaction(fn (StoreTx $tx) => refresh_auto_days_after($tx, current_user(), date('Y-m-d', strtotime(today() . ' -1 day'))));
+}
+
+/** Stations for Manage stations, in order, each with how many shifts use it (all time, and from today on). */
+function stations_admin(): array
+{
+    $today = today();
+    $duty = [];
+    foreach (live_rows('duty_assignments') as $a) {
+        $duty[(int) $a['assignment_id']] = $a['duty_date'];
+    }
+    $uses = [];
+    foreach (live_rows('duty_assignment_stations') as $l) {
+        $d = $duty[(int) $l['assignment_id']] ?? null;
+        if ($d === null) {
+            continue;
+        }
+        $sid = (int) $l['station_id'];
+        $uses[$sid]['all'] = ($uses[$sid]['all'] ?? 0) + 1;
+        $uses[$sid]['upcoming'] = ($uses[$sid]['upcoming'] ?? 0) + ($d >= $today ? 1 : 0);
+    }
+    return array_map(fn ($s) => ['id' => (int) $s['station_id'], 'name' => $s['station_name'], 'short' => $s['short_name'],
+        'color' => $s['color_hex'], 'desc' => $s['description'], 'uses' => $uses[(int) $s['station_id']]['all'] ?? 0,
+        'upcoming' => $uses[(int) $s['station_id']]['upcoming'] ?? 0], sort_by(live_rows('stations'), 'sort_order'));
 }
 
 // ───────────────────────────── menu ─────────────────────────────
@@ -1378,11 +1507,36 @@ function save_duty(array $admin, array $in): array
     }
     $type = ($in['duty_type'] ?? 'WORK') === 'LEAVE' ? 'LEAVE' : 'WORK';
     $shift = null;
+    $hours = ['shift_id' => null, 'start_time' => null, 'end_time' => null, 'is_whole_day' => 0];
     $stations = [];
     if ($type === 'WORK') {
-        $shift = row_by('shifts', 'shift_id', (int) ($in['shift_id'] ?? 0));
-        if (!$shift || is_removed($shift)) {
-            fail('Choose a shift.');
+        $pick = (string) ($in['shift_id'] ?? '');
+        $clock = fn ($v) => is_string($v) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v) ? $v . ':00' : null;
+        if ($pick === 'whole') {
+            // the café's hours on that date (a half day or special hours count)
+            $day = cafe_day($date);
+            if (!$day['open']) {
+                fail('Passion is closed on ' . fmt_date($date, 'D, M j') . ', so there is no whole day to work. Pick a shift or custom hours.');
+            }
+            $hours = ['shift_id' => null, 'start_time' => substr($day['from'], 0, 5) . ':00', 'end_time' => substr($day['to'], 0, 5) . ':00', 'is_whole_day' => 1];
+            $shift = ['shift_name' => 'Whole day', 'start_time' => $hours['start_time'], 'end_time' => $hours['end_time']];
+        } elseif ($pick === 'custom') {
+            $from = $clock($in['start_time'] ?? null);
+            $to = $clock($in['end_time'] ?? null);
+            if (!$from || !$to) {
+                fail('Enter the start and end time for the custom hours.');
+            }
+            if ($to <= $from) {
+                fail('The end time has to be after the start time (a shift can\'t run past midnight).');
+            }
+            $hours = ['shift_id' => null, 'start_time' => $from, 'end_time' => $to, 'is_whole_day' => 0];
+            $shift = ['shift_name' => 'Custom', 'start_time' => $from, 'end_time' => $to];
+        } else {
+            $shift = row_by('shifts', 'shift_id', (int) $pick);
+            if (!$shift || is_removed($shift)) {
+                fail('Choose a shift.');
+            }
+            $hours['shift_id'] = (int) $shift['shift_id'];
         }
         $live = array_map(fn ($s) => (int) $s['station_id'], live_rows('stations'));
         $stations = array_values(array_intersect(array_unique(array_map('intval', (array) ($in['station_ids'] ?? []))), $live));
@@ -1391,11 +1545,11 @@ function save_duty(array $admin, array $in): array
         }
     }
     $notes = clean_text($in['notes'] ?? '', 255) ?: null;
-    return Store::transaction(function (StoreTx $tx) use ($admin, $staffId, $date, $type, $shift, $stations, $notes) {
+    return Store::transaction(function (StoreTx $tx) use ($admin, $staffId, $date, $type, $shift, $hours, $stations, $notes) {
         $existing = null;
         $existing = live_find($tx, 'duty_assignments', ['staff_id' => $staffId, 'duty_date' => $date]);   // a removed day comes back as a new row
         // set by hand: an Automatic day leaves this person's duty as the admin made it
-        $fields = ['duty_type' => $type, 'shift_id' => $shift['shift_id'] ?? null, 'notes' => $notes, 'assigned_by' => $admin['user_id'], 'is_automatic' => 0, 'archived_at' => null];
+        $fields = ['duty_type' => $type] + $hours + ['notes' => $notes, 'assigned_by' => $admin['user_id'], 'is_automatic' => 0, 'archived_at' => null];
         if ($existing) {
             if ($type === 'LEAVE' && $tx->find('duty_grades', ['assignment_id' => $existing['assignment_id']])) {
                 fail('This shift already has a grade, so it can\'t become a leave day.');
@@ -1409,7 +1563,7 @@ function save_duty(array $admin, array $in): array
         $who = user_name($staffId);
         $names = implode(' + ', array_map(fn ($s) => row_by('stations', 'station_id', $s)['station_name'], $stations));
         audit_tx($tx, $existing ? 'UPDATE' : 'CREATE', 'Schedule', 'duty_assignments', $aid,
-            $type === 'LEAVE' ? "Marked {$who} on leave for " . fmt_date($date, 'D M j') : "Scheduled {$who} on " . fmt_date($date, 'D M j') . " ({$shift['shift_name']}: {$names})");
+            $type === 'LEAVE' ? "Marked {$who} on leave for " . fmt_date($date, 'D M j') : "Scheduled {$who} on " . fmt_date($date, 'D M j') . " ({$shift['shift_name']}" . (empty($shift['shift_id']) ? ' ' . date('g:i A', strtotime($shift['start_time'])) . '–' . date('g:i A', strtotime($shift['end_time'])) : '') . ": {$names})");
         refresh_auto_days_after($tx, $admin, $date);
         return ['assignment_id' => $aid];
     });
@@ -1437,7 +1591,9 @@ function move_duty(array $admin, int $assignmentId, int $staffId, string $date):
         }
     }
     $stations = array_map(fn ($l) => (int) $l['station_id'], array_filter(rows_where('duty_assignment_stations', 'assignment_id', $assignmentId), fn ($l) => !is_removed($l)));
-    $r = save_duty($admin, ['staff_id' => $staffId, 'duty_date' => $date, 'duty_type' => $a['duty_type'], 'shift_id' => $a['shift_id'],
+    $pick = $a['shift_id'] ?: (!empty($a['is_whole_day']) ? 'whole' : 'custom');
+    $r = save_duty($admin, ['staff_id' => $staffId, 'duty_date' => $date, 'duty_type' => $a['duty_type'], 'shift_id' => $pick,
+        'start_time' => $a['start_time'] ? substr($a['start_time'], 0, 5) : null, 'end_time' => $a['end_time'] ? substr($a['end_time'], 0, 5) : null,
         'station_ids' => $stations, 'notes' => $a['notes']]);
     remove_duty($assignmentId, $admin);
     return $r;
@@ -1488,6 +1644,29 @@ const AUTO_LOOKBACK_DAYS = 14;
 function apply_auto_day(StoreTx $tx, array $admin, string $date): array
 {
     $order = array_map(fn ($s) => (int) $s['station_id'], sort_by(live($tx->all('stations')), 'sort_order'));
+    // where a station sits in the rotation; an archived or deleted one hands over to the next station still in use
+    $place = [];
+    foreach ($tx->all('stations') as $s) {
+        $place[(int) $s['station_id']] = [(int) $s['sort_order'], (int) $s['station_id']];
+    }
+    $nextStation = function (int $st) use ($order, $place): ?int {
+        if (!$order) {
+            return null;
+        }
+        $i = array_search($st, $order, true);
+        if ($i !== false) {
+            return $order[($i + 1) % count($order)];
+        }
+        if (!isset($place[$st])) {
+            return null;
+        }
+        foreach ($order as $o) {
+            if (($place[$o] ?? [0, 0]) > $place[$st]) {
+                return $o;
+            }
+        }
+        return $order[0];
+    };
     $liveShifts = array_map(fn ($s) => (int) $s['shift_id'], live($tx->all('shifts')));
     $staff = array_map(fn ($s) => (int) $s['user_id'], staff_members());
     $graded = [];
@@ -1538,7 +1717,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
                 $prev = $p;
             }
         }
-        $prevStations = $prev ? array_values(array_intersect($order, $links[(int) $prev['assignment_id']] ?? [])) : [];
+        $prevStations = $prev ? array_values(array_filter($links[(int) $prev['assignment_id']] ?? [], fn ($st) => $nextStation($st) !== null)) : [];
         if (!$prev || !$prevStations || !$order) {
             $summary['no_history'][] = $uid;
             if ($cur && !is_removed($cur)) {
@@ -1550,7 +1729,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
         // next station in the rotation for each station they covered
         $next = [];
         foreach ($prevStations as $st) {
-            $next[] = $order[(array_search($st, $order, true) + 1) % count($order)];
+            $next[] = $nextStation($st);
         }
         $next = array_values(array_unique($next));
         $shiftId = (int) $prev['shift_id'];
@@ -1602,7 +1781,7 @@ function apply_auto_day(StoreTx $tx, array $admin, string $date): array
     }
     foreach ($plan as $uid => $p) {
         usort($p['stations'], fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
-        $fields = ['duty_type' => 'WORK', 'shift_id' => $p['shift'], 'notes' => null, 'assigned_by' => $admin['user_id'] ?? null, 'is_automatic' => 1, 'archived_at' => null];
+        $fields = ['duty_type' => 'WORK', 'shift_id' => $p['shift'], 'start_time' => null, 'end_time' => null, 'is_whole_day' => 0, 'notes' => null, 'assigned_by' => $admin['user_id'] ?? null, 'is_automatic' => 1, 'archived_at' => null];
         if ($p['cur'] && empty($p['cur']['archived_at'])) {
             $tx->update('duty_assignments', ['assignment_id' => $p['cur']['assignment_id']], $fields + ['updated_at' => now()]);
             $aid = (int) $p['cur']['assignment_id'];
@@ -1681,7 +1860,7 @@ function grade_duty(array $admin, int $assignmentId, $grade, string $remarks): v
         if ($a['duty_type'] !== 'WORK') {
             fail('Days on leave are not graded.');
         }
-        $shift = $tx->find('shifts', ['shift_id' => $a['shift_id']]);
+        $shift = duty_shift($a);
         if (!shift_ended($a, $shift)) {
             fail('You can grade this shift after it ends at ' . fmt_time($a['duty_date'] . ' ' . $shift['end_time']) . '.');
         }
@@ -1758,7 +1937,7 @@ function add_section(array $admin, string $type, string $template): array
         }
         $max = max(array_merge([0], array_map(fn ($x) => !is_removed($x) ? (int) $x['display_order'] : 0, $tx->all('site_sections'))));
         if ($s && is_archived($s)) {
-            fail("A {$types[$type]['label']} section is in Archive. Restore it from Manage → Archive to bring it back with its content.");
+            fail("A {$types[$type]['label']} section is in Archive. Restore it from the Archive page to bring it back with its content.");
         }
         if ($s) {
             fail("The page already has a {$types[$type]['label']} section. Each type can be added once.");
@@ -1989,8 +2168,8 @@ function media_library(string $kind = 'image'): array
 // ───────────────────────────── users ─────────────────────────────
 
 /**
- * Admins create Staff and Admin accounts (never customer-only ones) and can add Staff or Admin to an existing
- * account. The Customer role belongs to people who signed up, and stays with them.
+ * Admins create Staff, Supervisor and Admin accounts (never customer-only ones) and can add those roles to an
+ * existing account. The Customer role belongs to people who signed up, and stays with them.
  */
 function save_user(array $admin, array $in): array
 {
@@ -2003,11 +2182,16 @@ function save_user(array $admin, array $in): array
     }
     $phone = clean_phone($in['contact_number'] ?? '');
     $status = in_array($in['account_status'] ?? 'ACTIVE', ['ACTIVE', 'INACTIVE', 'SUSPENDED'], true) ? $in['account_status'] : 'ACTIVE';
-    $want = array_values(array_intersect(array_map('strval', (array) ($in['roles'] ?? [])), ['STAFF', 'ADMIN']));
+    $want = array_values(array_intersect(array_map('strval', (array) ($in['roles'] ?? [])), ['STAFF', 'SUPERVISOR', 'ADMIN']));
+    foreach ($want as $code) {
+        if (!role_id_of($code)) {   // a database made before this role existed
+            fail('The ' . ROLE_LABELS[$code] . ' role is not in the database yet. Run database/add-supervisor-role.sql once in SSMS, then try again.');
+        }
+    }
     $pw = (string) ($in['password'] ?? '');
     if (!$id) {
         if (!$want) {
-            fail('Give the account the Staff role, the Admin role, or both. Customers create their own accounts by signing up.');
+            fail('Give the account at least one role: Staff, Supervisor or Admin. Customers create their own accounts by signing up.');
         }
         require_password_rules($pw);
     } elseif ($pw !== '') {
@@ -2063,8 +2247,8 @@ function save_user(array $admin, array $in): array
             $o = null;
             $n = ['email' => $email];
         }
-        // roles: Staff and Admin follow the checkboxes; Customer is never added or removed here
-        foreach (['STAFF', 'ADMIN'] as $code) {
+        // roles: Staff, Supervisor and Admin follow the checkboxes; Customer is never added or removed here
+        foreach (['STAFF', 'SUPERVISOR', 'ADMIN'] as $code) {
             $rid = role_id_of($code);
             $link = live_find($tx, 'user_roles', ['user_id' => $id, 'role_id' => $rid]);
             $on = in_array($code, $want, true);

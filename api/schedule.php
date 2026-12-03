@@ -9,13 +9,13 @@ require __DIR__ . '/_api.php';
 api_run(function (array $in) {
     // staff may read their own grade summary (Schedule page: click your own name); everything else is for admins
     if (($in['action'] ?? '') === 'summary') {
-        $me = api_require_role('STAFF', 'ADMIN');
-        if (!has_role('ADMIN', $me) && (int) ($in['staff_id'] ?? 0) !== (int) $me['user_id']) {
+        $me = api_require_role('STAFF', 'SUPERVISOR');
+        if (!has_role('SUPERVISOR', $me) && (int) ($in['staff_id'] ?? 0) !== (int) $me['user_id']) {
             fail('You can only see your own grade summary.');
         }
         return staff_grade_summary((int) ($in['staff_id'] ?? 0), $in);
     }
-    $me = api_require_role('ADMIN');
+    $me = api_require_role('SUPERVISOR');
     switch ($in['action'] ?? '') {
         case 'save':
             return save_duty($me, $in);

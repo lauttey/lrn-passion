@@ -111,7 +111,7 @@ require ROOT_PATH . '/components/app-start.php';
         </div>
         <p class="small muted inv-order-note">Sorted by what needs attention first: expired, expiring soon, then low or sold out.</p>
         <div class="panel table-wrap" data-layout-target="inventory" data-layout="<?= e($layout) ?>">
-            <table class="table inv-table" id="inv" data-empty="No products are kept in batches yet. Add one in Admin → Menu and choose “Kept in batches”.">
+            <table class="table inv-table" id="inv" data-empty="No products are kept in batches yet. Add one in Manage Menu and choose “Kept in batches”.">
                 <thead><tr><th>Product</th><th class="num">Ready</th><th class="num">Frozen</th><th>Stock</th><th>Customers see</th><th>Next expiry</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
                 <tbody>
                 <?php
@@ -216,7 +216,7 @@ require ROOT_PATH . '/components/app-start.php';
                     <td class="small"><?= e($m['batch_code']) ?></td>
                     <td><span class="mv mv-<?= strtolower($m['movement_type']) ?>"><?= e(MOVE_LABELS[$m['movement_type']] ?? $m['movement_type']) ?></span></td>
                     <td class="num"><strong class="<?= $chg < 0 ? 'bad-text' : 'ok-text' ?>"><?= $chg > 0 ? '+' . $chg : $chg ?></strong></td>
-                    <td class="small"><?= $m['order_id'] ? '<a href="' . e(page_url('staff.orders') . '?id=' . $m['order_id']) . '">' . e($m['order_number']) . '</a>' : '<span class="faint">—</span>' ?></td>
+                    <td class="small"><?= $m['order_id'] ? '<a href="' . e(order_open_url((int) $m['order_id'])) . '">' . e($m['order_number']) . '</a>' : '<span class="faint">—</span>' ?></td>
                     <td class="small"><?= e($m['by']) ?></td>
                     <td class="small muted"><?= e($m['remarks'] ?? '') ?></td>
                 </tr>

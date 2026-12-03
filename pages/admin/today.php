@@ -1,12 +1,13 @@
 <?php
 /**
- * Admin: Today. The first page admins see after signing in: what needs them right now, each part linking to
+ * Supervisor: Today. The first page supervisors see after signing in: what needs them right now, each part linking to
  * the page where it's handled.
- *   - orders waiting, preparing and ready (Orders board)
+ *   - orders waiting, preparing and ready (Orders board, for accounts that also hold Staff)
  *   - today's sales so far (Analytics)
  *   - stock that is expired, expiring, low or sold out (Inventory)
  *   - finished shifts still to grade (Schedule & grades) and who is on today
- *   - closed days and half days coming up (Settings)
+ *   - closed days and half days coming up (Settings, for accounts that also hold Admin)
+ * A link to a page this account can't open is left out (the part still shows).
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('admin.today');
@@ -35,6 +36,8 @@ for ($i = 0; $i < 21 && count($coming) < 5; $i++) {
 }
 $h = cafe_hours();
 $waiting = $queue['PLACED'];
+$board = can_open('staff.orders');
+$calendar = can_open('admin.settings');
 
 $active = 'admin.today';
 $page_title = 'Good ' . (date('G') < 12 ? 'morning' : (date('G') < 18 ? 'afternoon' : 'evening')) . ', ' . $me['first_name'];
@@ -45,9 +48,9 @@ $page_data = ['shifts' => [], 'stations' => [], 'staff' => array_map(fn ($s) => 
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <div class="today-stats">
-    <a class="stat stat-link<?= $waiting ? ' is-warn' : '' ?>" href="<?= e(page_url('staff.orders')) ?>">
+    <<?= $board ? 'a' : 'div' ?> class="stat<?= $board ? ' stat-link' : '' ?><?= $waiting ? ' is-warn' : '' ?>"<?= $board ? ' href="' . e(page_url('staff.orders')) . '"' : '' ?>>
         <span class="stat-label"><?= icon('receipt') ?>Waiting to start</span><span class="stat-value"><?= count($waiting) ?></span>
-        <span class="stat-note"><?= count($queue['PREPARING']) ?> preparing · <?= count($queue['READY']) ?> ready or out</span></a>
+        <span class="stat-note"><?= count($queue['PREPARING']) ?> preparing · <?= count($queue['READY']) ?> ready or out</span></<?= $board ? 'a' : 'div' ?>>
     <a class="stat stat-link" href="<?= e(page_url('admin.analytics')) ?>">
         <span class="stat-label"><?= icon('chart') ?>Sales today</span><span class="stat-value"><?= money_short($sales['revenue']) ?></span>
         <span class="stat-note"><?= (int) $sales['orders'] ?> order<?= (int) $sales['orders'] === 1 ? '' : 's' ?><?= $sales['orders'] ? ' · average ' . money_short($sales['aov']) : '' ?></span></a>
@@ -61,7 +64,7 @@ require ROOT_PATH . '/components/app-start.php';
 
 <div class="today-grid">
     <section class="panel">
-        <div class="panel-head"><h2><?= icon('receipt') ?>Orders waiting to start</h2><a class="btn btn-sm" href="<?= e(page_url('staff.orders')) ?>">Open the board</a></div>
+        <div class="panel-head"><h2><?= icon('receipt') ?>Orders waiting to start</h2><?php if ($board): ?><a class="btn btn-sm" href="<?= e(page_url('staff.orders')) ?>">Open the board</a><?php endif; ?></div>
         <?php if (!$waiting): ?>
             <?= empty_state('Nothing waiting', 'New orders show up here and on the board.', '', 'check') ?>
         <?php else: ?>
@@ -112,7 +115,7 @@ require ROOT_PATH . '/components/app-start.php';
     </section>
 
     <section class="panel">
-        <div class="panel-head"><h2><?= icon('calendar') ?>Coming up</h2><a class="btn btn-sm" href="<?= e(page_url('admin.settings')) ?>">Opening calendar</a></div>
+        <div class="panel-head"><h2><?= icon('calendar') ?>Coming up</h2><?php if ($calendar): ?><a class="btn btn-sm" href="<?= e(page_url('admin.settings')) ?>">Opening calendar</a><?php endif; ?></div>
         <p class="small muted pad-x" style="margin-top:10px">Usually open <?= e(lcfirst($h['text'])) ?>.</p>
         <?php if (!$coming): ?>
             <p class="muted pad-x" style="padding-bottom:16px">No closed days or half days in the next three weeks.</p>

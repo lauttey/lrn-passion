@@ -11,7 +11,7 @@ $codes = user_role_codes((int) $me['user_id']);
 $page_css = array_merge(['styles/app.css'], $page_css ?? []);
 // phones: customers get a bottom tab bar (Menu · My orders · Cart) on their own pages
 $tabbar = in_array('CUSTOMER', $codes, true) && in_array($active ?? '', ['customer.order', 'customer.orders', 'customer.pay', 'account'], true)
-    && (($active ?? '') !== 'account' || !array_intersect(['STAFF', 'ADMIN'], $codes));
+    && (($active ?? '') !== 'account' || !array_intersect(['STAFF', 'SUPERVISOR', 'ADMIN'], $codes));
 $body_class = trim('app ' . ($tabbar ? 'has-tabbar ' : '') . ($body_class ?? ''));
 require ROOT_PATH . '/components/head.php';
 $notes = my_notifications((int) $me['user_id']);

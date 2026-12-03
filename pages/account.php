@@ -64,7 +64,7 @@ require ROOT_PATH . '/components/app-start.php';
                 <?php foreach ($grades['grades'] as $g): ?>
                 <div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><?= e(fmt_date($g['duty_date'], 'D, M j')) ?><?= $g['remarks'] ? ' · <span class="muted">' . e($g['remarks']) . '</span>' : '' ?></span><span class="badge tone-<?= grade_tone((int) $g['grade']) ?>"><?= (int) $g['grade'] ?></span></div>
                 <?php endforeach; ?>
-                <p style="margin-top:10px"><a href="<?= e(url(has_role('ADMIN') ? 'pages/admin/schedule.php?view=me' : 'pages/staff/schedule.php?view=me')) ?>">See my schedule</a></p>
+                <p style="margin-top:10px"><a href="<?= e(url(has_role('SUPERVISOR') ? 'pages/admin/schedule.php?view=me' : 'pages/staff/schedule.php?view=me')) ?>">See my schedule</a></p>
             </div>
         </section>
         <?php endif; ?>

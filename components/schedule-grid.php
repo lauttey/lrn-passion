@@ -73,7 +73,8 @@ function duty_cell(?array $a, array $user, string $date, bool $admin, bool $show
         return '<div class="duty-off">Off</div>';
     }
     $payload = e(json_encode(['id' => (int) $a['assignment_id'], 'staff' => (int) $a['staff_id'], 'date' => $a['duty_date'], 'type' => $a['duty_type'],
-        'shift' => $a['shift_id'] ? (int) $a['shift_id'] : null, 'stations' => array_map(fn ($s) => (int) $s['station_id'], $a['stations']),
+        'shift' => $a['shift_id'] ? (int) $a['shift_id'] : (!empty($a['is_whole_day']) ? 'whole' : ($a['start_time'] ? 'custom' : null)),
+        'from' => $a['start_time'] ? substr($a['start_time'], 0, 5) : null, 'to' => $a['end_time'] ? substr($a['end_time'], 0, 5) : null, 'stations' => array_map(fn ($s) => (int) $s['station_id'], $a['stations']),
         'notes' => $a['notes'], 'graded' => (bool) $a['grade']]));
     if ($a['duty_type'] === 'LEAVE') {
         $inner = '<span>On leave</span>' . ($a['notes'] ? '<small>' . e($a['notes']) . '</small>' : '');
@@ -309,7 +310,7 @@ function grading_queue(): array
         if ($a['duty_type'] !== 'WORK' || $a['duty_date'] < $from || isset($grades[$a['assignment_id']]) || !isset($staff[$a['staff_id']])) {
             continue;
         }
-        $sh = $shifts[$a['shift_id']] ?? null;
+        $sh = duty_shift($a, $shifts);
         if (!shift_ended($a, $sh)) {
             continue;
         }

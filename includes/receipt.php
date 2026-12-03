@@ -5,11 +5,11 @@
  */
 require_once ROOT_PATH . '/includes/pdf.php';
 
-/** Can this user get the receipt of $order? Its customer can, and so can staff and admins. */
+/** Can this user get the receipt of $order? Its customer can, and so can staff and supervisors (the order pages). */
 function can_see_receipt(array $order, array $user): bool
 {
     $codes = user_role_codes((int) $user['user_id']);
-    return (int) ($order['customer_id'] ?? 0) === (int) $user['user_id'] || in_array('STAFF', $codes, true) || in_array('ADMIN', $codes, true);
+    return (int) ($order['customer_id'] ?? 0) === (int) $user['user_id'] || in_array('STAFF', $codes, true) || in_array('SUPERVISOR', $codes, true);
 }
 
 function receipt_filename(array $order): string

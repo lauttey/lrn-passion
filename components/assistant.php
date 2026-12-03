@@ -9,9 +9,12 @@ if (!assistant_enabled()) {
 $__me = current_user();
 $__roles = assistant_roles($__me);
 $__first = $__me ? (string) $__me['first_name'] : '';
-if (in_array('ADMIN', $__roles, true)) {
-    $__chips = ['How were sales this week?', 'What\'s low on stock?', 'What orders are waiting?', 'Who has the best grades this month?'];
+if (in_array('SUPERVISOR', $__roles, true)) {
+    $__chips = ['How were sales this week?', 'What\'s low on stock?', 'Which shifts still need a grade?', 'Who has the best grades this month?'];
     $__about = 'Sales, orders, stock, staff and the menu';
+} elseif (in_array('ADMIN', $__roles, true) && !in_array('STAFF', $__roles, true)) {
+    $__chips = ['Who changed something today?', 'What\'s in the Archive?', 'Any closed days coming up?', 'Who are the staff?'];
+    $__about = 'Accounts, stations, the activity log and settings';
 } elseif (in_array('STAFF', $__roles, true)) {
     $__chips = ['What orders are waiting?', 'What\'s low on stock?', 'What\'s my schedule this week?', 'How are my grades?'];
     $__about = 'Orders, stock, your schedule and the menu';

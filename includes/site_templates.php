@@ -29,7 +29,7 @@ return [
     ],
     'MENU' => [
         'label' => 'Full menu', 'icon' => 'menu-book',
-        'description' => 'The whole menu with live availability from the inventory. Only the design can change; items come from the Menu page.',
+        'description' => 'The whole menu with live availability from the inventory. Only the design can change; items come from Manage Menu.',
         'templates' => [
             'tabs' => ['label' => 'Category tabs', 'description' => 'One category at a time, with photos.'],
             'board' => ['label' => 'Menu board', 'description' => 'Every category as a printed-menu list with prices.'],

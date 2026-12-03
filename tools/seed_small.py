@@ -40,10 +40,10 @@ def row(table, **values):
     return r
 
 
-# ───── accounts: 1 admin, 2 staff (a scholar), 3 customer, plus two more scholars (4, 5); every password is passion123
+# ───── accounts: 1 admin, 2 staff (a scholar), 3 customer, two more scholars (4, 5), 6 supervisor; every password is passion123
 U = by("users", "email")
 ACCOUNTS = [(1, "admin@passion.test", 3), (2, "staff@passion.test", 2), (3, "customer@passion.test", 1),
-            (4, "kristine.villanueva@passion.test", 2), (5, "joshua.ramos@passion.test", 2)]
+            (4, "kristine.villanueva@passion.test", 2), (5, "joshua.ramos@passion.test", 2), (6, "supervisor@passion.test", 4)]
 for uid, email, role in ACCOUNTS:
     src = U[email]
     row("users", user_id=uid, first_name=src["first_name"], last_name=src["last_name"], email=email, contact_number=src["contact_number"],
@@ -288,15 +288,17 @@ def main():
          "   La Rose Noire Passion — clear the database and load a small starting set",
          "   Runs in LRNPH_OJT and only touches the lrnpassion_ tables.",
          "   Clears every lrnpassion_ table, restarts their ids, and loads:",
-         "     - 5 accounts (password passion123 for all):",
+         "     - 6 accounts (password passion123 for all):",
          "         admin@passion.test                Admin",
+         "         supervisor@passion.test           Supervisor",
          "         staff@passion.test                Staff (a scholar)",
          "         customer@passion.test             Customer",
          "         kristine.villanueva@passion.test  Staff (a scholar)",
          "         joshua.ramos@passion.test         Staff (a scholar)",
          "     - at least 3 rows in every table; order_statuses and system_settings keep all their rows",
          "     - lrn_buildings: LRN 1 and LRN 2, plus an archived placeholder (the map still shows two)",
-         "   Needs the current table design: run upgrade-soft-delete.sql and then upgrade-archive-delete.sql first if you haven't.",
+         "   Needs the current table design: run upgrade-soft-delete.sql, upgrade-archive-delete.sql, add-station-management.sql",
+         "   and add-supervisor-role.sql first if you haven't.",
          "   ========================================================================== */",
          "USE LRNPH_OJT;", "GO", "SET NOCOUNT ON;", "GO", "BEGIN TRANSACTION;"]
     for name in reversed(order):

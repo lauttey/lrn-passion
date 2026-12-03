@@ -1,6 +1,6 @@
 <?php
 /**
- * Public home page. Every section comes from Manage → Home page (site_sections) in the saved order and design,
+ * Public home page. Every section comes from Manage Home Page (site_sections) in the saved order and design,
  * so admins change the page without touching code. The menu shows live availability from the inventory.
  */
 require __DIR__ . '/includes/bootstrap.php';
