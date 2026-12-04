@@ -4,16 +4,10 @@
  * so admins change the page without touching code. The menu shows live availability from the inventory.
  */
 require __DIR__ . '/includes/bootstrap.php';
-require ROOT_PATH . '/components/home-sections.php';
+require_once ROOT_PATH . '/components/home-sections.php';
 
 $sections = array_values(array_filter(site_sections(), fn ($s) => (int) $s['is_visible']));
-$labels = ['STEPS' => 'How to order', 'FEATURED' => 'Featured', 'MENU' => 'Menu', 'ABOUT' => 'About', 'EVENTS' => 'Events', 'VISIT' => 'Visit', 'REVIEWS' => 'Reviews', 'GALLERY' => 'Gallery', 'CALENDAR' => 'Calendar'];
-$public_links = [];
-foreach ($sections as $s) {
-    if (isset($labels[$s['section_type']]) && !in_array($s['section_type'], ['REVIEWS', 'GALLERY'], true)) {
-        $public_links[] = [$labels[$s['section_type']], '#' . SECTION_ANCHORS[$s['section_type']]];
-    }
-}
+$public_links = public_nav_links(true);
 $page_title = '';
 $page_css = ['styles/app.css', 'styles/public.css'];
 $body_class = 'pub home' . (!empty($_GET['preview']) ? ' is-preview' : '');

@@ -1,12 +1,14 @@
 <?php
 /**
- * Header of the public pages: quick links to the home page sections and the Order online button.
+ * Header of the public pages (home, sign in, sign up): the same links on each, to the home page sections in
+ * their saved order, the open/closed pill, and the Order online button.
  * Order online goes to sign-in for guests, and to the account's own landing page when signed in.
- * Optional: $public_links (array of [label, href]).
+ * Optional: $public_links (array of [label, href]); by default public_nav_links().
  */
+require_once ROOT_PATH . '/components/home-sections.php';
 $__u = current_user();
 $__order = $__u ? landing_url($__u) : url('auth/login.php?next=' . urlencode(url('pages/customer/order.php')));
-$public_links ??= [['Menu', url('index.php#menu')], ['About', url('index.php#about')], ['Visit', url('index.php#visit')]];
+$public_links ??= public_nav_links();
 ?>
 <header class="pubbar" data-pubbar>
     <div class="pubbar-inner">
@@ -14,7 +16,7 @@ $public_links ??= [['Menu', url('index.php#menu')], ['About', url('index.php#abo
             <img class="brand-mark" src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="36" height="36">
             <span class="brand-text"><span class="brand-name">Passion</span><span class="brand-sub">La Rose Noire Foundation</span></span>
         </a>
-        <?php if (function_exists('open_status_pill')): ?><?= open_status_pill() ?><?php endif; ?>
+        <?= open_status_pill() ?>
         <nav class="pubnav" id="pubnav" aria-label="Sections">
             <?php foreach ($public_links as [$label, $href]): ?>
             <a href="<?= e($href) ?>"><?= e($label) ?></a>

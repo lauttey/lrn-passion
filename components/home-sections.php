@@ -7,6 +7,24 @@
 const SECTION_ANCHORS = ['CAROUSEL' => 'top', 'FEATURED' => 'featured', 'MENU' => 'menu', 'ABOUT' => 'about',
     'EVENTS' => 'events', 'VISIT' => 'visit', 'REVIEWS' => 'reviews', 'GALLERY' => 'gallery', 'STEPS' => 'how-to-order', 'CALENDAR' => 'calendar'];
 
+/**
+ * The header's section links, in the order the home page shows them (Manage Home Page): the same on every public
+ * page. On the home page they jump within the page (#menu); elsewhere they lead back to it (index.php#menu).
+ * @return array<int, array{0: string, 1: string}>
+ */
+function public_nav_links(bool $onHome = false): array
+{
+    $labels = ['STEPS' => 'How to order', 'FEATURED' => 'Featured', 'MENU' => 'Menu', 'ABOUT' => 'About', 'EVENTS' => 'Events', 'VISIT' => 'Visit', 'CALENDAR' => 'Calendar'];
+    $links = [];
+    foreach (site_sections() as $s) {
+        if ((int) $s['is_visible'] && isset($labels[$s['section_type']])) {
+            $anchor = '#' . SECTION_ANCHORS[$s['section_type']];
+            $links[] = [$labels[$s['section_type']], $onHome ? $anchor : url('index.php' . $anchor)];
+        }
+    }
+    return $links;
+}
+
 /** Link for ordering a product: sign in first for guests. */
 function order_link(?int $productId = null): string
 {
