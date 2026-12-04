@@ -365,7 +365,8 @@ ADDONS = [(1, 1, "Hot", 0), (2, 1, "Iced", 10), (3, 2, "Fresh milk", 0), (4, 2, 
           (13, 5, "Warm it up", 0), (14, 5, "Take-out box", 5)]
 A = {}
 for i_, (aid_, gid_, name, price) in enumerate(ADDONS):
-    A[aid_] = row("addons", addon_id=aid_, addon_group_id=gid_, addon_name=name, price=money(price), is_available=1, sort_order=i_ + 1)
+    A[aid_] = row("addons", addon_id=aid_, addon_group_id=gid_, addon_name=name, price=money(price), ingredient_id=None, ingredient_quantity=None,
+                  is_available=1, sort_order=i_ + 1)
 PAG = {33: [1, 3, 4], 34: [1, 2, 3, 4], 35: [1, 2, 3, 4], 36: [1, 2, 3, 4], 37: [1, 2, 3, 4], 38: [1, 2, 3], 39: [1, 2, 3],
        40: [1, 2, 3], 41: [3], 42: [3]}
 FOOD = [p[0] for p in PRODUCTS if p[1] in (1, 2, 3, 5) and p[0] not in MTO]
@@ -1266,6 +1267,47 @@ U[SUPERVISOR_ID] = row("users", user_id=SUPERVISOR_ID, first_name="Teresa", last
                        contact_number="0917 555 0105", password_hash=PWD, account_status="ACTIVE", created_by=1,
                        last_login_at=NOW - dt.timedelta(hours=2), created_at=dt.datetime(2026, 11, 2, 9, 0), updated_at=None, archived_at=None)
 row("user_roles", user_id=SUPERVISOR_ID, role_id=SUPERVISOR, assigned_by=1, assigned_at=dt.datetime(2026, 11, 2, 9, 0), archived_at=None)
+
+# ───────────────────────── ingredients and recipes (made-to-order drinks) ─────────────────────────
+# Added last, like the supervisor, so every row above stays the same. The supervisor restocked everything this
+# morning; drinks sell out when a key ingredient runs out. Milk is carried by the Milk choice (fresh, oat or soy), so
+# a drink's own recipe only lists beans, cups and syrups and an oat-milk latte doesn't use up fresh milk too.
+INGREDIENTS = [  # id, name, unit, stock now, low below
+    (1, "Espresso beans", "g", 2400, 500), (2, "Fresh milk", "ml", 9000, 2000), (3, "Oat milk", "ml", 2000, 1000),
+    (4, "Soy milk", "ml", 1500, 1000), (5, "Condensed milk", "ml", 800, 300), (6, "Chocolate sauce", "ml", 1200, 300),
+    (7, "Caramel sauce", "ml", 600, 200), (8, "Vanilla syrup", "ml", 700, 200), (9, "Matcha powder", "g", 300, 100),
+    (10, "Strawberry compote", "ml", 900, 300), (11, "Calamansi", "g", 1500, 500), (12, "Brewed iced tea", "ml", 6000, 1500),
+    (13, "12 oz cups", "pcs", 180, 40), (14, "16 oz cups", "pcs", 14, 30), (15, "Whipped cream", "ml", 500, 150),
+]
+RESTOCKED = dt.datetime(TODAY.year, TODAY.month, TODAY.day, 7, 30)
+for i_, (iid, name, unit, qty, low) in enumerate(INGREDIENTS):
+    row("ingredients", ingredient_id=iid, ingredient_name=name, unit=unit, stock_on_hand=money(qty), low_stock_level=money(low),
+        sort_order=i_ + 1, created_at=dt.datetime(2026, 11, 2, 9, 0), updated_at=RESTOCKED, archived_at=None)
+    row("ingredient_movements", ingredient_movement_id=iid, ingredient_id=iid, movement_type="RESTOCK", quantity_change=money(qty),
+        stock_after=money(qty), order_item_id=None, performed_by=SUPERVISOR_ID, remarks="Morning delivery", moved_at=RESTOCKED)
+CUP = {"12 oz": 13, "16 oz": 14}
+RECIPES = {  # product: [(ingredient, amount)] for every size; each sized drink also takes its own cup
+    33: [(1, 18)], 34: [(1, 18)], 35: [(1, 18), (5, 30)], 36: [(1, 18), (8, 15), (7, 15)], 37: [(1, 18), (6, 30)],
+    38: [(9, 6)], 39: [(10, 60)], 40: [(6, 45)], 41: [(11, 80)], 42: [(12, 300)],
+}
+for pid, lines in RECIPES.items():
+    for iid, qty in lines:
+        row("product_ingredients", product_id=pid, size_id=None, ingredient_id=iid, quantity=money(qty), archived_at=None)
+    for s_ in SIZES.get(pid, []):
+        row("product_ingredients", product_id=pid, size_id=s_["size_id"], ingredient_id=CUP[s_["size_name"]], quantity=money(1), archived_at=None)
+ADDON_USES = {3: (2, 200), 4: (3, 200), 5: (4, 200), 9: (1, 18), 10: (8, 15), 11: (7, 15), 12: (15, 30)}
+for aid_, a_ in A.items():
+    iid, qty = ADDON_USES.get(aid_, (None, None))
+    a_["ingredient_id"] = iid
+    a_["ingredient_quantity"] = money(qty) if qty else None
+
+# the rice bowl is cooked in the morning and counted like a batch (it goes off in 4 hours), not made to order
+P[32].update(stock_mode="BATCHES", ready_shelf_hours=4, low_stock_level=5, frozen_shelf_days=None, bake_minutes=None,
+             description="Cured beef, garlic rice and a fried egg, cooked fresh each morning.")
+COOKED = dt.datetime(TODAY.year, TODAY.month, TODAY.day, 10, 0)
+tapa = batch(32, "READY", 20, COOKED, who_=SUPERVISOR_ID, note="Morning cook")
+move(tapa, "PRODUCED", 20, COOKED, who_=SUPERVISOR_ID)
+BATCH[tapa]["quantity_on_hand"] = on_hand[tapa]
 
 # ───────────────────────── output ─────────────────────────
 from model import T as MODEL

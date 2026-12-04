@@ -292,6 +292,19 @@ function setting(string $key, $default = null)
     return $map[$key] ?? $default;
 }
 
+/** An ingredient amount in words: 1,250 g → "1.25 kg", 800 ml → "800 ml", 12 pcs → "12 pcs". */
+function ingredient_amount(float $v, string $unit): string
+{
+    $trim = fn (float $x, int $d) => rtrim(rtrim(number_format($x, $d, '.', ','), '0'), '.');
+    if ($unit === 'g' && abs($v) >= 1000) {
+        return $trim($v / 1000, 2) . ' kg';
+    }
+    if ($unit === 'ml' && abs($v) >= 1000) {
+        return $trim($v / 1000, 2) . ' L';
+    }
+    return $trim($v, 2) . ' ' . $unit;
+}
+
 function full_name(?array $user): string
 {
     if (!$user) {

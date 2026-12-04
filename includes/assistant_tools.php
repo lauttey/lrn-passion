@@ -149,7 +149,7 @@ function assistant_tools(): array
         'order_queue' => [
             'topic' => 'the live order board',
             'roles' => ['STAFF', 'SUPERVISOR'],
-            'description' => 'Live order board: waiting, preparing and ready orders (items, type, minutes waiting); finished today.',
+            'description' => 'Live order board: waiting, preparing and ready orders (items, type, when placed and how long ago); finished today.',
             'params' => [],
             'run' => fn ($a, $me) => at_order_queue($me),
         ],
@@ -164,7 +164,7 @@ function assistant_tools(): array
         'stock' => [
             'topic' => 'stock levels',
             'roles' => ['STAFF', 'SUPERVISOR'],
-            'description' => 'Exact ready and frozen piece counts, low stock, batch expiry times. For price or availability use menu.',
+            'description' => 'Exact ready and frozen piece counts, low stock, batch expiry times, and drink ingredients left (milk, cups, beans). For price or availability use menu.',
             'params' => ['search' => $str('Word in the product name'), 'only_low_or_expiring' => $bool('Only low, sold out or expiring')],
             'run' => fn ($a) => at_stock($a),
             // someone who may not see stock still gets the public product facts (shelf life, availability)
@@ -463,6 +463,33 @@ function at_time(?string $at): ?string
     return $at ? date('D M j, g:i A', strtotime($at)) : null;
 }
 
+/** A length of time in words, e.g. "45 min", "2 h 5 min", "1 day 3 h" (never a bare count of minutes). */
+function at_span(?float $minutes): ?string
+{
+    if ($minutes === null) {
+        return null;
+    }
+    $m = max(0, (int) round($minutes));
+    if ($m < 1440) {
+        return human_minutes($m);
+    }
+    $d = intdiv($m, 1440);
+    $h = intdiv($m % 1440, 60);
+    return $d . ($d === 1 ? ' day' : ' days') . ($h ? ' ' . $h . ' h' : '');
+}
+
+/** When something happened, with how long ago: "8:42 AM today (2 h 5 min ago)". */
+function at_when(?string $at): ?string
+{
+    if (!$at) {
+        return null;
+    }
+    $t = strtotime($at);
+    $day = date('Y-m-d', $t) === date('Y-m-d') ? 'today' : (date('Y-m-d', $t) === date('Y-m-d', strtotime('-1 day')) ? 'yesterday' : date('D M j', $t));
+    $ago = (time() - $t) / 60;
+    return date('g:i A', $t) . ' ' . $day . ($ago >= 1 ? ' (' . at_span($ago) . ' ago)' : ' (just now)');
+}
+
 /** Find an order by number or its last digits (e.g. "0014"). Most recent match wins. */
 function at_order_by_number(string $num, ?int $customerId = null): ?array
 {
@@ -532,7 +559,7 @@ function at_order_details(array $o, bool $staff): array
         'status' => status_label($o),
         'status_means' => at_status_meaning($o),
         'type' => type_label($o['order_type']),
-        'placed' => at_time($o['placed_at'] ?? $o['created_at']),
+        'placed' => at_when($o['placed_at'] ?? $o['created_at']),
         'items' => at_items($f['items'] ?? []),
         'subtotal' => (float) $o['subtotal'],
         'delivery_fee' => (float) $o['delivery_fee'],
@@ -714,7 +741,7 @@ function at_my_orders(array $a, array $me): array
         'ongoing_count' => count($co['ongoing']),
         'orders' => array_map(fn ($o) => [
             'order_number' => $o['order_number'], 'status' => status_label($o), 'status_means' => at_status_meaning($o), 'type' => type_label($o['order_type']),
-            'total' => (float) $o['total_amount'], 'placed' => at_time($o['placed_at'] ?? $o['created_at']),
+            'total' => (float) $o['total_amount'], 'placed' => at_when($o['placed_at'] ?? $o['created_at']),
             'items' => at_items($items[$o['order_id']] ?? []),
         ], array_slice($list, 0, $lim)),
         'my_orders_page' => assistant_link('customer.orders'),
@@ -756,7 +783,7 @@ function at_order_queue(array $me): array
     $col = fn (array $list) => array_map(fn ($o) => [
         'order_number' => $o['order_number'], 'type' => type_label($o['order_type']), 'channel' => channel_label($o['order_channel']),
         'customer' => $o['customer_first_name'], 'items' => at_items($o['items'] ?? []), 'total' => (float) $o['total_amount'],
-        'minutes_since_placed' => (int) round((time() - strtotime($o['placed_at'] ?? $o['created_at'])) / 60),
+        'placed' => at_when($o['placed_at'] ?? $o['created_at']),
         'needs_baking' => !empty($o['frozen_pieces']) ? (int) $o['frozen_pieces'] . ' pieces from frozen' : null,
     ], $list);
     return [
@@ -800,7 +827,17 @@ function at_stock(array $a): array
             'expiring_soon' => array_map(fn ($b) => $b['batch_code'] . ': ' . (int) $b['quantity_on_hand'] . ' ' . strtolower($b['batch_state']) . ', expires ' . at_time($b['expires_at']), $expiring),
         ], fn ($v) => $v !== null && $v !== []);
     }
-    return ['products' => $out, 'inventory_page' => assistant_link('staff.inventory')];
+    // ingredients that drinks are made from (read only, like everything here)
+    $ings = [];
+    foreach (ingredients_overview() as $i) {
+        $hit = $q === '' || str_contains(mb_strtolower($i['name']), $q) || (bool) array_filter($i['used_by'], fn ($u) => str_contains(mb_strtolower($u), $q));
+        if (!$hit || (!empty($a['only_low_or_expiring']) && $i['state'] === 'OK')) {
+            continue;
+        }
+        $ings[] = array_filter(['ingredient' => $i['name'], 'left' => $i['stock_text'], 'state' => $i['state'] === 'OK' ? null : strtolower($i['state']),
+            'low_below' => $i['low_text'], 'used_by' => implode(', ', $i['used_by']) ?: null]);
+    }
+    return array_filter(['products' => $out, 'ingredients' => $ings, 'inventory_page' => assistant_link('staff.inventory')], fn ($v) => $v !== []);
 }
 
 /** $gradesOf: whose grades to include (null = everyone's, for admins; a user id = only that person's). */
@@ -865,7 +902,7 @@ function at_sales_summary(array $a): array
         'most_wasted' => array_slice($x['waste'], 0, 5),
         'pieces' => ['sold' => $x['sold_pieces'], 'wasted' => $x['waste_pieces']],
         'ratings' => ['average' => $x['avg_rating'], 'count' => $x['ratings'], 'stars' => $x['stars']],
-        'median_prep_minutes' => $x['median_prep'],
+        'typical_prep_time' => at_span($x['median_prep']),
         'staff_grade_averages' => array_map(fn ($g) => $g['name'] . ': ' . $g['avg'] . ' (' . $g['n'] . ' duties)', $x['grades']),
         'analytics_page' => assistant_link('admin.analytics'),
     ];
@@ -1077,7 +1114,7 @@ function at_order_estimate(array $a): array
         'order_ahead' => $h['is_open'] ? 'Orders are started right away, in the order they come in.'
             : 'Yes: online orders can be placed now; the café starts them when it opens (' . $h['next_open_text'] . ').',
         'orders_ahead_now' => $active,
-        'typical_prep_minutes_last_7_days' => analytics(7)['median_prep'],
+        'typical_prep_time_last_7_days' => at_span(analytics(7)['median_prep']),
         'note' => 'Times are estimates: the café starts orders in the order they come in, and delivery adds travel time.',
     ];
     $words = trim((string) ($a['products'] ?? ''));
@@ -1246,7 +1283,7 @@ function at_unread_chats(array $me): array
             'needs_reply' => $m['sender_side'] === 'CUSTOMER',
             'unread_for_you' => $unread[$oid] ?? 0,
             'latest' => ($m['sender_side'] === 'CUSTOMER' ? $o['customer_first_name'] : 'Staff (' . first_word(user_name((int) $m['sender_id'])) . ')') . ': ' . at_snippet($m['body']),
-            'minutes_waiting' => (int) round((time() - strtotime($m['sent_at'])) / 60),
+            'last_message' => at_when($m['sent_at']),
             '_at' => $m['sent_at'],
         ];
     }

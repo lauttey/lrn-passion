@@ -19,7 +19,7 @@ The system covers:
 
 - **Ordering**: customers order online through a step-by-step wizard; staff take walk-in and phone orders at the POS through the same wizard.
 - **Order handling**: a live board for staff, chat per order, alerts, delivery runners, receipts and an order history.
-- **Menu and stock**: categories, products with sizes and add-ons, and inventory tracked as batches with expiry dates (ready or frozen).
+- **Menu and stock**: categories, products with sizes and add-ons, and inventory tracked as batches with expiry dates (ready or frozen) for food made ahead, and ingredient stock with recipes for made-to-order drinks.
 - **Scholars**: the duty schedule (shifts and stations), automatic scheduling, and daily grades given by trainers.
 - **Website**: a public home page built from sections by admins.
 - **Supervisor**: runs the café day to day: Today, analytics, order history, inventory, schedule and grades, home page builder, menu.
@@ -118,6 +118,9 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - every change is a stock movement
   - orders take ready stock first (soonest expiry), then frozen
   - sorted attention-first (expired, expiring, then low or sold out) with a "Log a batch" button on those rows; table or card layout
+  - **Ingredients** tab: restock, count and write off key ingredients; supervisors add, edit and archive them
+  - made-to-order items use up ingredients by their recipe (set on Manage Menu, per size or every size; add-on choices like Oat milk can use one too); cancelling returns them; an item sells out when an ingredient runs out
+  - rice meals are batch items (cooked batches with a life span of a few hours)
 - **Schedule**: a staff member's own duties, a **Today** view, and their own name opens their own grade summary (they never see other staff's grades).
 
 ### Supervisor (the "Supervise" section)
@@ -152,11 +155,11 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
 - **Everywhere**: buttons show a spinner while they wait for the server, a thin bar runs along the top while the next page loads, empty lists say what goes there, and text meets WCAG AA contrast (`--ink-3`, `--ok`, `--warn`, `--info` darkened; `--rose-strong` behind white text).
 
 ### Database
-- **43 tables in 8 modules**, all prefixed `lrnpassion_`:
+- **46 tables in 8 modules**, all prefixed `lrnpassion_`:
   - **Users & access**: users, roles, user_roles
   - **Scholars & schedule**: scholar_batches, scholars, stations, shifts, duty_assignments, duty_assignment_stations, schedule_days, duty_grades
   - **Menu**: categories, products, product_sizes, addon_groups, addons, product_addon_groups, customer_favorites
-  - **Inventory**: inventory_batches, inventory_movements
+  - **Inventory**: inventory_batches, inventory_movements, ingredients, product_ingredients, ingredient_movements
   - **Orders, payments & chat**: order_statuses, orders, order_items, order_item_addons, order_status_history, payments, paymongo_webhook_events, order_ratings, order_messages, order_message_reads
   - **Delivery & compound map**: lrn_buildings, lrn_rooms, order_deliveries
   - **Home page builder**: site_sections, carousel_slides, carousel_slide_buttons, featured_items, site_events, gallery_photos

@@ -38,6 +38,7 @@ DELETE FROM dbo.lrnpassion_order_ratings;
 DELETE FROM dbo.lrnpassion_paymongo_webhook_events;
 DELETE FROM dbo.lrnpassion_payments;
 DELETE FROM dbo.lrnpassion_order_status_history;
+DELETE FROM dbo.lrnpassion_ingredient_movements;
 DELETE FROM dbo.lrnpassion_order_item_addons;
 DELETE FROM dbo.lrnpassion_inventory_movements;
 DELETE FROM dbo.lrnpassion_order_items;
@@ -46,7 +47,9 @@ DELETE FROM dbo.lrnpassion_order_statuses;
 DELETE FROM dbo.lrnpassion_inventory_batches;
 DELETE FROM dbo.lrnpassion_customer_favorites;
 DELETE FROM dbo.lrnpassion_product_addon_groups;
+DELETE FROM dbo.lrnpassion_product_ingredients;
 DELETE FROM dbo.lrnpassion_addons;
+DELETE FROM dbo.lrnpassion_ingredients;
 DELETE FROM dbo.lrnpassion_addon_groups;
 DELETE FROM dbo.lrnpassion_product_sizes;
 DELETE FROM dbo.lrnpassion_products;
@@ -76,7 +79,9 @@ IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_products')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_products', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_products', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_product_sizes')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_product_sizes', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_product_sizes', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_addon_groups')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_addon_groups', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_addon_groups', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_ingredients')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_ingredients', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_ingredients', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_addons')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_addons', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_addons', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_product_ingredients')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_product_ingredients', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_product_ingredients', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_product_addon_groups')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_product_addon_groups', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_product_addon_groups', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_customer_favorites')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_customer_favorites', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_customer_favorites', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_inventory_batches')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_inventory_batches', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_inventory_batches', RESEED, 0) WITH NO_INFOMSGS;
@@ -85,6 +90,7 @@ IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_order_items')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_order_items', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_order_items', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_inventory_movements')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_inventory_movements', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_inventory_movements', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_order_item_addons')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_order_item_addons', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_order_item_addons', RESEED, 0) WITH NO_INFOMSGS;
+IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_ingredient_movements')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_ingredient_movements', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_ingredient_movements', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_order_status_history')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_order_status_history', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_order_status_history', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_payments')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_payments', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_payments', RESEED, 0) WITH NO_INFOMSGS;
 IF (SELECT last_value FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.lrnpassion_paymongo_webhook_events')) IS NULL DBCC CHECKIDENT ('dbo.lrnpassion_paymongo_webhook_events', RESEED, 1) WITH NO_INFOMSGS; ELSE DBCC CHECKIDENT ('dbo.lrnpassion_paymongo_webhook_events', RESEED, 0) WITH NO_INFOMSGS;
@@ -220,7 +226,7 @@ SET IDENTITY_INSERT dbo.lrnpassion_products ON;
 INSERT INTO dbo.lrnpassion_products (product_id, category_id, sku, product_name, description, base_price, image_path, stock_mode, frozen_shelf_days, ready_shelf_hours, bake_minutes, low_stock_level, is_available, display_order, created_at, updated_at, archived_at, deleted_at) VALUES
   (1, 1, N'VIE-BCR', N'Butter croissant', N'All-butter croissant with a crisp, honeycomb crumb.', 55.00, N'assets/images/products/AOP-French-Butter-Croissant-Straight-60g.webp', N'BATCHES', 30, 24, 25, 8, 1, 1, N'2026-11-03 09:00:00', NULL, NULL, NULL),
   (2, 2, N'COF-AMR', N'Americano', N'Double espresso over hot or cold water.', 70.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-03 09:00:00', NULL, NULL, NULL),
-  (3, 3, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked to order.', 120.00, N'assets/images/products/savory.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 1, N'2026-11-03 09:00:00', NULL, NULL, NULL);
+  (3, 3, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked fresh each morning.', 120.00, N'assets/images/products/savory.svg', N'BATCHES', NULL, 4, NULL, 5, 1, 1, N'2026-11-03 09:00:00', NULL, NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_products OFF;
 GO
 /* lrnpassion_product_sizes: 3 rows */
@@ -239,13 +245,29 @@ INSERT INTO dbo.lrnpassion_addon_groups (addon_group_id, group_name, selection_t
   (3, N'Extras', N'MULTIPLE', 0, 3, 3, NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_addon_groups OFF;
 GO
+/* lrnpassion_ingredients: 3 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_ingredients ON;
+INSERT INTO dbo.lrnpassion_ingredients (ingredient_id, ingredient_name, unit, stock_on_hand, low_stock_level, sort_order, created_at, updated_at, archived_at, deleted_at) VALUES
+  (1, N'Espresso beans', N'g', 1000.00, 500.00, 1, N'2026-11-03 09:00:00', N'2026-12-03 07:30:00', NULL, NULL),
+  (2, N'12 oz cups', N'pcs', 60.00, 40.00, 2, N'2026-11-03 09:00:00', N'2026-12-03 07:30:00', NULL, NULL),
+  (3, N'16 oz cups', N'pcs', 8.00, 30.00, 3, N'2026-11-03 09:00:00', N'2026-12-03 07:30:00', NULL, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_ingredients OFF;
+GO
 /* lrnpassion_addons: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_addons ON;
-INSERT INTO dbo.lrnpassion_addons (addon_id, addon_group_id, addon_name, price, is_available, sort_order, archived_at) VALUES
-  (1, 1, N'Hot', 0.00, 1, 1, NULL),
-  (2, 2, N'Less sweet', 0.00, 1, 1, NULL),
-  (3, 3, N'Extra espresso shot', 25.00, 1, 1, NULL);
+INSERT INTO dbo.lrnpassion_addons (addon_id, addon_group_id, addon_name, price, ingredient_id, ingredient_quantity, is_available, sort_order, archived_at) VALUES
+  (1, 1, N'Hot', 0.00, NULL, NULL, 1, 1, NULL),
+  (2, 2, N'Less sweet', 0.00, NULL, NULL, 1, 1, NULL),
+  (3, 3, N'Extra espresso shot', 25.00, 1, 18.00, 1, 1, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_addons OFF;
+GO
+/* lrnpassion_product_ingredients: 3 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_product_ingredients ON;
+INSERT INTO dbo.lrnpassion_product_ingredients (product_ingredient_id, product_id, size_id, ingredient_id, quantity, archived_at) VALUES
+  (1, 2, NULL, 1, 18.00, NULL),
+  (2, 2, 1, 2, 1.00, NULL),
+  (3, 2, 2, 3, 1.00, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_product_ingredients OFF;
 GO
 /* lrnpassion_product_addon_groups: 3 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_product_addon_groups ON;
@@ -263,12 +285,13 @@ INSERT INTO dbo.lrnpassion_customer_favorites (favorite_id, user_id, product_id,
   (3, 3, 3, N'2026-11-30 08:00:00', NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_customer_favorites OFF;
 GO
-/* lrnpassion_inventory_batches: 3 rows */
+/* lrnpassion_inventory_batches: 4 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches ON;
 INSERT INTO dbo.lrnpassion_inventory_batches (batch_id, batch_code, product_id, batch_state, parent_batch_id, quantity_made, quantity_on_hand, made_at, expires_at, notes, created_by, created_at, archived_at, deleted_at) VALUES
   (1, N'BCH-261203-VIE-BCR-1', 1, N'READY', NULL, 12, 10, N'2026-12-03 06:30:00', N'2026-12-04 06:30:00', NULL, 2, N'2026-12-03 06:30:00', NULL, NULL),
   (2, N'BCH-261203-VIE-BCR-2', 1, N'FROZEN', NULL, 30, 24, N'2026-12-02 17:00:00', N'2027-01-01 17:00:00', NULL, 2, N'2026-12-02 17:00:00', NULL, NULL),
-  (3, N'BCH-261203-VIE-BCR-3', 1, N'READY', 2, 6, 6, N'2026-12-03 07:00:00', N'2026-12-04 07:00:00', N'Baked from the freezer for the morning rush', 4, N'2026-12-03 07:00:00', NULL, NULL);
+  (3, N'BCH-261203-VIE-BCR-3', 1, N'READY', 2, 6, 6, N'2026-12-03 07:00:00', N'2026-12-04 07:00:00', N'Baked from the freezer for the morning rush', 4, N'2026-12-03 07:00:00', NULL, NULL),
+  (4, N'BCH-261203-SAV-TAP-1', 3, N'READY', NULL, 15, 15, N'2026-12-03 08:00:00', N'2026-12-03 12:00:00', N'Morning cook', 2, N'2026-12-03 08:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches OFF;
 GO
 /* lrnpassion_order_statuses: 7 rows */
@@ -323,6 +346,14 @@ INSERT INTO dbo.lrnpassion_order_item_addons (order_item_addon_id, order_item_id
   (2, 2, 2, N'Less sweet', 0.00),
   (3, 2, 3, N'Extra espresso shot', 25.00);
 SET IDENTITY_INSERT dbo.lrnpassion_order_item_addons OFF;
+GO
+/* lrnpassion_ingredient_movements: 3 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_ingredient_movements ON;
+INSERT INTO dbo.lrnpassion_ingredient_movements (ingredient_movement_id, ingredient_id, movement_type, quantity_change, stock_after, order_item_id, performed_by, remarks, moved_at) VALUES
+  (1, 1, N'RESTOCK', 1000.00, 1000.00, NULL, 1, N'Morning delivery', N'2026-12-03 07:30:00'),
+  (2, 2, N'RESTOCK', 60.00, 60.00, NULL, 1, N'Morning delivery', N'2026-12-03 07:30:00'),
+  (3, 3, N'RESTOCK', 8.00, 8.00, NULL, 1, N'Morning delivery', N'2026-12-03 07:30:00');
+SET IDENTITY_INSERT dbo.lrnpassion_ingredient_movements OFF;
 GO
 /* lrnpassion_order_status_history: 19 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_order_status_history ON;

@@ -16,6 +16,9 @@ foreach ($all as $p) {
 }
 $live = array_values(array_filter($cats, fn ($c) => !is_removed($c)));
 $groups = addon_groups_admin();   // with their choices; edited from the product pop-up
+$recipes = group_by(live_rows('product_ingredients'), 'product_id');   // made-to-order recipes, edited in the product pop-up
+$ingredients = ingredients_live();
+$sizeNames = array_column(rows('product_sizes'), 'size_name', 'size_id');
 $products = [];
 foreach ($all as $p) {
     $products[(int) $p['product_id']] = [
@@ -25,6 +28,9 @@ foreach ($all as $p) {
         'bake_minutes' => $p['bake_minutes'], 'low_stock_level' => $p['low_stock_level'], 'is_available' => (int) $p['is_available'],
         'sizes' => array_map(fn ($s) => ['size_name' => $s['size_name'], 'price_adjustment' => (float) $s['price_adjustment']], $p['sizes']),
         'addon_group_ids' => array_map(fn ($g) => (int) $g['addon_group_id'], $p['addon_groups']),
+        'recipe' => array_values(array_map(fn ($l) => ['ingredient_id' => (int) $l['ingredient_id'], 'quantity' => (float) $l['quantity'],
+            'size_name' => $l['size_id'] ? ($sizeNames[$l['size_id']] ?? '') : ''], array_filter($recipes[(int) $p['product_id']] ?? [], fn ($l) => isset($ingredients[(int) $l['ingredient_id']])))),
+        'servings' => $p['availability']['servings'] ?? null, 'short' => $p['availability']['short'] ?? null,
     ];
 }
 
@@ -46,7 +52,9 @@ $page_title = 'Manage Menu';
 $page_subtitle = count(array_filter($all, fn ($p) => !$p['is_archived'] && !$p['category_archived'])) . ' products in ' . count($live) . ' categories · ' . count(featured_products()) . ' featured';
 $page_actions = '<button type="button" class="btn btn-primary" data-add-category>' . icon('plus') . '<span class="btn-label">Add category</span></button>';
 $page_js = ['scripts/pages/menu-admin.js'];
-$page_data = ['products' => $products, 'categories' => array_map(fn ($c) => ['id' => (int) $c['category_id'], 'name' => $c['category_name'], 'desc' => $c['description']], $live), 'groups' => $groups];
+$page_data = ['products' => $products, 'categories' => array_map(fn ($c) => ['id' => (int) $c['category_id'], 'name' => $c['category_name'], 'desc' => $c['description']], $live), 'groups' => $groups,
+    'ingredients' => array_values(array_map(fn ($i) => ['id' => (int) $i['ingredient_id'], 'name' => $i['ingredient_name'], 'unit' => $i['unit']], $ingredients)),
+    'inventoryUrl' => can_open('staff.inventory') ? page_url('staff.inventory') . '#tab-ingredients' : null];
 $page_class = 'menu-manage';
 $layout = chosen_layout('admin-menu', ['grid' => 1, 'list' => 1], 'grid');
 require ROOT_PATH . '/components/app-start.php';

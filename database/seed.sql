@@ -1377,7 +1377,7 @@ INSERT INTO dbo.lrnpassion_products (product_id, category_id, sku, product_name,
   (29, 5, N'SAV-MTR', N'Mini tomato roll', N'Soft roll baked with roasted tomato and herbs.', 40.00, N'assets/images/products/Mini-Tomato-Roll.webp', N'BATCHES', 30, 12, 20, 6, 1, 29, N'2026-08-10 09:00:00', NULL, NULL, NULL),
   (30, 5, N'SAV-EMP', N'Chicken empanada', N'Flaky pastry filled with chicken, potato and raisins.', 45.00, N'assets/images/products/savory.svg', N'BATCHES', 30, 12, 20, 6, 0, 30, N'2026-08-10 09:00:00', N'2026-11-28 07:05:00', NULL, NULL),
   (31, 5, N'SAV-HCC', N'Ham & cheese croissant', N'Butter croissant with ham, cheese and béchamel.', 85.00, N'assets/images/products/croissant.svg', N'BATCHES', 30, 12, 20, 6, 1, 31, N'2026-08-10 09:00:00', NULL, NULL, NULL),
-  (32, 5, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked to order.', 120.00, N'assets/images/products/savory.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 32, N'2026-08-10 09:00:00', NULL, NULL, NULL),
+  (32, 5, N'SAV-TAP', N'Beef tapa rice bowl', N'Cured beef, garlic rice and a fried egg, cooked fresh each morning.', 120.00, N'assets/images/products/savory.svg', N'BATCHES', NULL, 4, NULL, 5, 1, 32, N'2026-08-10 09:00:00', NULL, NULL, NULL),
   (33, 6, N'COF-AMR', N'Americano', N'Double espresso over hot or cold water.', 70.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 33, N'2026-08-10 09:00:00', NULL, NULL, NULL),
   (34, 6, N'COF-LAT', N'Café latte', N'Espresso with steamed milk.', 90.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 34, N'2026-08-10 09:00:00', NULL, NULL, NULL),
   (35, 6, N'COF-SPL', N'Spanish latte', N'Espresso, milk and condensed milk.', 100.00, N'assets/images/products/coffee.svg', N'MADE_TO_ORDER', NULL, NULL, NULL, NULL, 1, 35, N'2026-08-10 09:00:00', NULL, NULL, NULL),
@@ -1447,24 +1447,83 @@ INSERT INTO dbo.lrnpassion_addon_groups (addon_group_id, group_name, selection_t
   (5, N'Preparation', N'MULTIPLE', 0, 2, 5, NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_addon_groups OFF;
 GO
+/* lrnpassion_ingredients: 15 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_ingredients ON;
+INSERT INTO dbo.lrnpassion_ingredients (ingredient_id, ingredient_name, unit, stock_on_hand, low_stock_level, sort_order, created_at, updated_at, archived_at, deleted_at) VALUES
+  (1, N'Espresso beans', N'g', 2400.00, 500.00, 1, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (2, N'Fresh milk', N'ml', 9000.00, 2000.00, 2, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (3, N'Oat milk', N'ml', 2000.00, 1000.00, 3, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (4, N'Soy milk', N'ml', 1500.00, 1000.00, 4, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (5, N'Condensed milk', N'ml', 800.00, 300.00, 5, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (6, N'Chocolate sauce', N'ml', 1200.00, 300.00, 6, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (7, N'Caramel sauce', N'ml', 600.00, 200.00, 7, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (8, N'Vanilla syrup', N'ml', 700.00, 200.00, 8, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (9, N'Matcha powder', N'g', 300.00, 100.00, 9, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (10, N'Strawberry compote', N'ml', 900.00, 300.00, 10, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (11, N'Calamansi', N'g', 1500.00, 500.00, 11, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (12, N'Brewed iced tea', N'ml', 6000.00, 1500.00, 12, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (13, N'12 oz cups', N'pcs', 180.00, 40.00, 13, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (14, N'16 oz cups', N'pcs', 14.00, 30.00, 14, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL),
+  (15, N'Whipped cream', N'ml', 500.00, 150.00, 15, N'2026-11-02 09:00:00', N'2026-11-28 07:30:00', NULL, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_ingredients OFF;
+GO
 /* lrnpassion_addons: 14 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_addons ON;
-INSERT INTO dbo.lrnpassion_addons (addon_id, addon_group_id, addon_name, price, is_available, sort_order, archived_at) VALUES
-  (1, 1, N'Hot', 0.00, 1, 1, NULL),
-  (2, 1, N'Iced', 10.00, 1, 2, NULL),
-  (3, 2, N'Fresh milk', 0.00, 1, 3, NULL),
-  (4, 2, N'Oat milk', 25.00, 1, 4, NULL),
-  (5, 2, N'Soy milk', 20.00, 1, 5, NULL),
-  (6, 3, N'Regular sweetness', 0.00, 1, 6, NULL),
-  (7, 3, N'Less sweet', 0.00, 1, 7, NULL),
-  (8, 3, N'No sugar', 0.00, 1, 8, NULL),
-  (9, 4, N'Extra espresso shot', 25.00, 1, 9, NULL),
-  (10, 4, N'Vanilla syrup', 15.00, 1, 10, NULL),
-  (11, 4, N'Caramel drizzle', 15.00, 1, 11, NULL),
-  (12, 4, N'Whipped cream', 15.00, 1, 12, NULL),
-  (13, 5, N'Warm it up', 0.00, 1, 13, NULL),
-  (14, 5, N'Take-out box', 5.00, 1, 14, NULL);
+INSERT INTO dbo.lrnpassion_addons (addon_id, addon_group_id, addon_name, price, ingredient_id, ingredient_quantity, is_available, sort_order, archived_at) VALUES
+  (1, 1, N'Hot', 0.00, NULL, NULL, 1, 1, NULL),
+  (2, 1, N'Iced', 10.00, NULL, NULL, 1, 2, NULL),
+  (3, 2, N'Fresh milk', 0.00, 2, 200.00, 1, 3, NULL),
+  (4, 2, N'Oat milk', 25.00, 3, 200.00, 1, 4, NULL),
+  (5, 2, N'Soy milk', 20.00, 4, 200.00, 1, 5, NULL),
+  (6, 3, N'Regular sweetness', 0.00, NULL, NULL, 1, 6, NULL),
+  (7, 3, N'Less sweet', 0.00, NULL, NULL, 1, 7, NULL),
+  (8, 3, N'No sugar', 0.00, NULL, NULL, 1, 8, NULL),
+  (9, 4, N'Extra espresso shot', 25.00, 1, 18.00, 1, 9, NULL),
+  (10, 4, N'Vanilla syrup', 15.00, 8, 15.00, 1, 10, NULL),
+  (11, 4, N'Caramel drizzle', 15.00, 7, 15.00, 1, 11, NULL),
+  (12, 4, N'Whipped cream', 15.00, 15, 30.00, 1, 12, NULL),
+  (13, 5, N'Warm it up', 0.00, NULL, NULL, 1, 13, NULL),
+  (14, 5, N'Take-out box', 5.00, NULL, NULL, 1, 14, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_addons OFF;
+GO
+/* lrnpassion_product_ingredients: 34 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_product_ingredients ON;
+INSERT INTO dbo.lrnpassion_product_ingredients (product_ingredient_id, product_id, size_id, ingredient_id, quantity, archived_at) VALUES
+  (1, 33, NULL, 1, 18.00, NULL),
+  (2, 33, 1, 13, 1.00, NULL),
+  (3, 33, 2, 14, 1.00, NULL),
+  (4, 34, NULL, 1, 18.00, NULL),
+  (5, 34, 3, 13, 1.00, NULL),
+  (6, 34, 4, 14, 1.00, NULL),
+  (7, 35, NULL, 1, 18.00, NULL),
+  (8, 35, NULL, 5, 30.00, NULL),
+  (9, 35, 5, 13, 1.00, NULL),
+  (10, 35, 6, 14, 1.00, NULL),
+  (11, 36, NULL, 1, 18.00, NULL),
+  (12, 36, NULL, 8, 15.00, NULL),
+  (13, 36, NULL, 7, 15.00, NULL),
+  (14, 36, 7, 13, 1.00, NULL),
+  (15, 36, 8, 14, 1.00, NULL),
+  (16, 37, NULL, 1, 18.00, NULL),
+  (17, 37, NULL, 6, 30.00, NULL),
+  (18, 37, 9, 13, 1.00, NULL),
+  (19, 37, 10, 14, 1.00, NULL),
+  (20, 38, NULL, 9, 6.00, NULL),
+  (21, 38, 11, 13, 1.00, NULL),
+  (22, 38, 12, 14, 1.00, NULL),
+  (23, 39, NULL, 10, 60.00, NULL),
+  (24, 39, 13, 13, 1.00, NULL),
+  (25, 39, 14, 14, 1.00, NULL),
+  (26, 40, NULL, 6, 45.00, NULL),
+  (27, 40, 15, 13, 1.00, NULL),
+  (28, 40, 16, 14, 1.00, NULL),
+  (29, 41, NULL, 11, 80.00, NULL),
+  (30, 41, 17, 13, 1.00, NULL),
+  (31, 41, 18, 14, 1.00, NULL),
+  (32, 42, NULL, 12, 300.00, NULL),
+  (33, 42, 19, 13, 1.00, NULL),
+  (34, 42, 20, 14, 1.00, NULL);
+SET IDENTITY_INSERT dbo.lrnpassion_product_ingredients OFF;
 GO
 /* lrnpassion_product_addon_groups: 53 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_product_addon_groups ON;
@@ -1532,7 +1591,7 @@ INSERT INTO dbo.lrnpassion_customer_favorites (favorite_id, user_id, product_id,
   (3, 14, 2, N'2026-09-09 07:45:00', N'2026-10-01 08:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_customer_favorites OFF;
 GO
-/* lrnpassion_inventory_batches: 1019 rows */
+/* lrnpassion_inventory_batches: 1020 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches ON;
 INSERT INTO dbo.lrnpassion_inventory_batches (batch_id, batch_code, product_id, batch_state, parent_batch_id, quantity_made, quantity_on_hand, made_at, expires_at, notes, created_by, created_at, archived_at, deleted_at) VALUES
   (1, N'BCH-261031-VIE-BCR-1', 1, N'FROZEN', NULL, 49, 0, N'2026-10-31 17:30:00', N'2026-11-30 17:30:00', NULL, 9, N'2026-10-31 17:30:00', NULL, NULL),
@@ -2555,7 +2614,8 @@ INSERT INTO dbo.lrnpassion_inventory_batches (batch_id, batch_code, product_id, 
   (1016, N'BCH-261128-CHO-MSP-1', 28, N'READY', 812, 1, 1, N'2026-11-28 06:30:00', N'2026-12-03 06:30:00', NULL, 9, N'2026-11-28 06:30:00', NULL, NULL),
   (1017, N'BCH-261128-SAV-MTR-1', 29, N'READY', 919, 2, 1, N'2026-11-28 06:30:00', N'2026-11-28 18:30:00', NULL, 9, N'2026-11-28 06:30:00', NULL, NULL),
   (1018, N'BCH-261127-SAV-EMP-2', 30, N'FROZEN', NULL, 21, 21, N'2026-11-27 17:30:00', N'2026-12-27 17:30:00', NULL, 7, N'2026-11-27 17:30:00', NULL, NULL),
-  (1019, N'BCH-261128-SAV-EMP-1', 30, N'READY', 816, 3, 3, N'2026-11-28 06:30:00', N'2026-11-28 18:30:00', NULL, 9, N'2026-11-28 06:30:00', NULL, NULL);
+  (1019, N'BCH-261128-SAV-EMP-1', 30, N'READY', 816, 3, 3, N'2026-11-28 06:30:00', N'2026-11-28 18:30:00', NULL, 9, N'2026-11-28 06:30:00', NULL, NULL),
+  (1020, N'BCH-261128-SAV-TAP-1', 32, N'READY', NULL, 20, 20, N'2026-11-28 10:00:00', N'2026-11-28 14:00:00', N'Morning cook', 29, N'2026-11-28 10:00:00', NULL, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_batches OFF;
 GO
 /* lrnpassion_order_statuses: 7 rows */
@@ -4702,7 +4762,7 @@ INSERT INTO dbo.lrnpassion_order_items (order_item_id, order_id, product_id, siz
   (1425, 693, 37, 10, N'Mocha', N'16 oz', 145.00, 1, 145.00, 0, NULL);
 SET IDENTITY_INSERT dbo.lrnpassion_order_items OFF;
 GO
-/* lrnpassion_inventory_movements: 3237 rows */
+/* lrnpassion_inventory_movements: 3238 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_movements ON;
 INSERT INTO dbo.lrnpassion_inventory_movements (movement_id, batch_id, movement_type, quantity_change, order_item_id, performed_by, remarks, moved_at) VALUES
   (1, 1, N'PRODUCED', 49, NULL, 9, NULL, N'2026-10-31 17:30:00'),
@@ -7949,7 +8009,8 @@ INSERT INTO dbo.lrnpassion_inventory_movements (movement_id, batch_id, movement_
   (3234, 922, N'SOLD', -2, 1420, NULL, NULL, N'2026-11-28 10:15:00'),
   (3235, 989, N'SOLD', -2, 1423, NULL, NULL, N'2026-11-28 10:22:00'),
   (3236, 991, N'SOLD', -2, 1424, 11, NULL, N'2026-11-28 10:29:00'),
-  (3237, 678, N'SOLD', -2, 1424, 11, NULL, N'2026-11-28 10:29:00');
+  (3237, 678, N'SOLD', -2, 1424, 11, NULL, N'2026-11-28 10:29:00'),
+  (3238, 1020, N'PRODUCED', 20, NULL, 29, NULL, N'2026-11-28 10:00:00');
 SET IDENTITY_INSERT dbo.lrnpassion_inventory_movements OFF;
 GO
 /* lrnpassion_order_item_addons: 1083 rows */
@@ -9041,6 +9102,26 @@ INSERT INTO dbo.lrnpassion_order_item_addons (order_item_addon_id, order_item_id
   (1082, 1425, 5, N'Soy milk', 20.00),
   (1083, 1425, 7, N'Less sweet', 0.00);
 SET IDENTITY_INSERT dbo.lrnpassion_order_item_addons OFF;
+GO
+/* lrnpassion_ingredient_movements: 15 rows */
+SET IDENTITY_INSERT dbo.lrnpassion_ingredient_movements ON;
+INSERT INTO dbo.lrnpassion_ingredient_movements (ingredient_movement_id, ingredient_id, movement_type, quantity_change, stock_after, order_item_id, performed_by, remarks, moved_at) VALUES
+  (1, 1, N'RESTOCK', 2400.00, 2400.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (2, 2, N'RESTOCK', 9000.00, 9000.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (3, 3, N'RESTOCK', 2000.00, 2000.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (4, 4, N'RESTOCK', 1500.00, 1500.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (5, 5, N'RESTOCK', 800.00, 800.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (6, 6, N'RESTOCK', 1200.00, 1200.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (7, 7, N'RESTOCK', 600.00, 600.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (8, 8, N'RESTOCK', 700.00, 700.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (9, 9, N'RESTOCK', 300.00, 300.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (10, 10, N'RESTOCK', 900.00, 900.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (11, 11, N'RESTOCK', 1500.00, 1500.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (12, 12, N'RESTOCK', 6000.00, 6000.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (13, 13, N'RESTOCK', 180.00, 180.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (14, 14, N'RESTOCK', 14.00, 14.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00'),
+  (15, 15, N'RESTOCK', 500.00, 500.00, NULL, 29, N'Morning delivery', N'2026-11-28 07:30:00');
+SET IDENTITY_INSERT dbo.lrnpassion_ingredient_movements OFF;
 GO
 /* lrnpassion_order_status_history: 3115 rows */
 SET IDENTITY_INSERT dbo.lrnpassion_order_status_history ON;

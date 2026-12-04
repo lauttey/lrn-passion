@@ -91,9 +91,44 @@
     closedBox.innerHTML = App.icon("clock") + "<span><strong>Passion is closed right now" + (W.closed.note ? " · " + App.esc(W.closed.note) : "") + ".</strong> " +
       (W.closed.when ? "Order ahead: we'll start on it when we open, " + App.esc(W.closed.when) + "." : "") + "</span>";
   }
+  // Pampanga delivery has a minimum order: below it, that option (and Delivery itself, when nothing
+  // else can be delivered) is grayed out, so nobody fills in an address only to be told no at the end
+  const typeDelivery = $("input[name=w-type][value=DELIVERY]");
+  const mapTab = $("[data-area=MAP]");
+  const keep = (el) => { if (el && el.dataset.text === undefined) el.dataset.text = el.textContent; return el; };
+  const typeSub = keep(typeDelivery && typeDelivery.closest(".choice").querySelector(".choice-sub"));
+  const mapSub = keep(mapTab && mapTab.querySelector("small"));
+  const paintDeliveryLimits = () => {
+    if (!typeDelivery || placed) return;
+    const f = W.fees;
+    const min = Number(f.min_outside || 0);
+    const short = Math.round((min - Cart.subtotal()) * 100) / 100;
+    const below = !!f.outside_on && min > 0 && short > 0;
+    const mapOff = !f.outside_on || below;
+    const noneLeft = !f.lrn_on && mapOff;
+    const addMore = "Add " + App.money(short) + " more (" + App.moneyShort(min) + " minimum)";
+    if (mapTab) {
+      mapTab.disabled = mapOff;
+      mapTab.title = below ? "Pampanga deliveries start at " + App.moneyShort(min) : "";
+      if (mapSub) mapSub.textContent = below ? "Pampanga · " + addMore : mapSub.dataset.text;
+    }
+    typeDelivery.disabled = noneLeft;
+    typeDelivery.closest(".choice").title = below && noneLeft ? "Deliveries start at " + App.moneyShort(min) : "";
+    if (typeSub) typeSub.textContent = !f.lrn_on && !f.outside_on ? "Paused today" : (below && noneLeft ? addMore : typeSub.dataset.text);
+    if (noneLeft && st.type === "DELIVERY") {
+      // the cart dropped below the minimum after Delivery was picked
+      typeDelivery.checked = false;
+      st.type = null;
+      $("[data-delivery]").hidden = true;
+    } else if (st.type === "DELIVERY" && st.area === "MAP" && mapOff) {
+      showArea("LRN");
+    }
+  };
+
   const paintCart = () => {
     if (linesBox) Cart.renderLines(linesBox);
     paintFees();
+    paintDeliveryLimits();
     const note = $("[data-cart-note-wrap]");
     if (note) note.hidden = !Cart.lines.length;
     paintTotals();
@@ -212,6 +247,7 @@
     paintSteps(); paintButtons(); paintTotals();
     $(".wiz-body").scrollTop = 0;
     if (key === "cart") paintCart();
+    if (key === "details") paintDeliveryLimits();
   };
 
   btnNext.addEventListener("click", async () => {

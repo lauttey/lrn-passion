@@ -87,7 +87,7 @@ for who, plan in [(4, [(-2, 1, 3, 88, "Kept the oven on time."), (-1, 2, 1, 84, 
 for d in (-3, -2, -1):
     row("schedule_days", duty_date=day(d), is_automatic=0, updated_by=ADMIN, updated_at=at(d - 2, "15:00"))
 
-# ───── menu: butter croissant (stocked in batches), americano (sizes and add-ons), beef tapa bowl (made to order)
+# ───── menu: butter croissant (baked in batches), americano (made to order: sizes, add-ons, a recipe), beef tapa bowl (cooked in a batch)
 P = by("products", "product_id")
 C = by("categories", "category_id")
 PRODUCTS = [(1, 1), (2, 33), (3, 32)]          # new id, id in the full demo data
@@ -117,6 +117,21 @@ row("inventory_batches", batch_id=2, batch_code=f"BCH-{DAY:%y%m%d}-VIE-BCR-2", p
 row("inventory_batches", batch_id=3, batch_code=f"BCH-{DAY:%y%m%d}-VIE-BCR-3", product_id=1, batch_state="READY", parent_batch_id=2,
     quantity_made=6, quantity_on_hand=6, made_at=at(0, "07:00"), expires_at=at(1, "07:00"), notes="Baked from the freezer for the morning rush",
     created_by=4, created_at=at(0, "07:00"), archived_at=None)
+
+# ───── the tapa bowl is cooked in the morning: one batch that goes off in 4 hours
+row("inventory_batches", batch_id=4, batch_code=f"BCH-{DAY:%y%m%d}-SAV-TAP-1", product_id=3, batch_state="READY", parent_batch_id=None,
+    quantity_made=15, quantity_on_hand=15, made_at=at(0, "08:00"), expires_at=at(0, "12:00"), notes="Morning cook",
+    created_by=STAFF, created_at=at(0, "08:00"), archived_at=None)
+
+# ───── ingredients for the americano (beans and cups), restocked this morning; the Extra shot choice uses beans too
+ING = by("ingredients", "ingredient_id")
+for new, old, qty in [(1, 1, 1000), (2, 13, 60), (3, 14, 8)]:      # espresso beans, 12 oz cups, 16 oz cups (running low)
+    row("ingredients", **{**ING[old], "ingredient_id": new, "stock_on_hand": float(qty), "sort_order": new,
+                          "created_at": at(-30, "09:00"), "updated_at": at(0, "07:30")})
+    row("ingredient_movements", ingredient_movement_id=new, ingredient_id=new, movement_type="RESTOCK", quantity_change=float(qty),
+        stock_after=float(qty), order_item_id=None, performed_by=ADMIN, remarks="Morning delivery", moved_at=at(0, "07:30"))
+for size, ing, qty in [(None, 1, 18.0), (1, 2, 1.0), (2, 3, 1.0)]:   # 18 g beans every size; a 12 oz or 16 oz cup (the 20 oz has none set)
+    row("product_ingredients", product_id=2, size_id=size, ingredient_id=ing, quantity=qty, archived_at=None)
 
 # ───── three new orders for the board, all "Order placed"
 cu = U["customer@passion.test"]

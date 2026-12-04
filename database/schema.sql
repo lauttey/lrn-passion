@@ -1,7 +1,7 @@
 ﻿/* ==========================================================================
    La Rose Noire Passion — database schema
    Target : Microsoft SQL Server 2019 or later (tested syntax for SSMS v22)
-   Tables : 43   Relationships: 61
+   Tables : 46   Relationships: 68
    Run    : in SSMS, connected to the server that holds LRNPH_OJT, press F5. Then run seed.sql.
    Safe   : it only creates, and on a re-run drops, the lrnpassion_ tables and views; nothing else
             in LRNPH_OJT is touched. A re-run wipes the lrnpassion_ data, so run it once.
@@ -38,6 +38,7 @@ DROP TABLE IF EXISTS dbo.lrnpassion_order_ratings;
 DROP TABLE IF EXISTS dbo.lrnpassion_paymongo_webhook_events;
 DROP TABLE IF EXISTS dbo.lrnpassion_payments;
 DROP TABLE IF EXISTS dbo.lrnpassion_order_status_history;
+DROP TABLE IF EXISTS dbo.lrnpassion_ingredient_movements;
 DROP TABLE IF EXISTS dbo.lrnpassion_order_item_addons;
 DROP TABLE IF EXISTS dbo.lrnpassion_inventory_movements;
 DROP TABLE IF EXISTS dbo.lrnpassion_order_items;
@@ -46,7 +47,9 @@ DROP TABLE IF EXISTS dbo.lrnpassion_order_statuses;
 DROP TABLE IF EXISTS dbo.lrnpassion_inventory_batches;
 DROP TABLE IF EXISTS dbo.lrnpassion_customer_favorites;
 DROP TABLE IF EXISTS dbo.lrnpassion_product_addon_groups;
+DROP TABLE IF EXISTS dbo.lrnpassion_product_ingredients;
 DROP TABLE IF EXISTS dbo.lrnpassion_addons;
+DROP TABLE IF EXISTS dbo.lrnpassion_ingredients;
 DROP TABLE IF EXISTS dbo.lrnpassion_addon_groups;
 DROP TABLE IF EXISTS dbo.lrnpassion_product_sizes;
 DROP TABLE IF EXISTS dbo.lrnpassion_products;
@@ -352,6 +355,26 @@ CREATE TABLE dbo.lrnpassion_addon_groups (
 CREATE UNIQUE INDEX UX_lrnpassion_addon_groups_group_name ON dbo.lrnpassion_addon_groups (group_name) WHERE deleted_at IS NULL;
 GO
 
+/* ---- lrnpassion_ingredients — Inventory batches ----
+   Key ingredients of made-to-order items (drinks): beans, milk, cups, syrups. Staff restock, count and write them off on Inventory; every order uses them up by its recipe. A made-to-order item with a recipe sells out when one of its ingredients runs out. */
+CREATE TABLE dbo.lrnpassion_ingredients (
+    ingredient_id INT IDENTITY(1,1) NOT NULL,
+    ingredient_name NVARCHAR(60) NOT NULL,
+    unit NVARCHAR(5) NOT NULL,
+    stock_on_hand DECIMAL(12,2) NOT NULL CONSTRAINT DF_lrnpassion_ingredients_stock_on_hand DEFAULT (0),
+    low_stock_level DECIMAL(12,2) NULL,
+    sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_ingredients_sort_order DEFAULT (0),
+    created_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_ingredients_created_at DEFAULT (SYSDATETIME()),
+    updated_at DATETIME2(0) NULL,
+    archived_at DATETIME2(0) NULL,
+    deleted_at DATETIME2(0) NULL,
+    CONSTRAINT PK_lrnpassion_ingredients PRIMARY KEY (ingredient_id),
+    CONSTRAINT CK_lrnpassion_ingredients_unit CHECK (unit IN ('g', 'ml', 'pcs')),
+    CONSTRAINT CK_lrnpassion_ingredients_stock CHECK (stock_on_hand >= 0)
+);
+CREATE UNIQUE INDEX UX_lrnpassion_ingredients_ingredient_name ON dbo.lrnpassion_ingredients (ingredient_name) WHERE deleted_at IS NULL;
+GO
+
 /* ---- lrnpassion_addons — Menu ----
    Options inside an add-on group, each with its own price. */
 CREATE TABLE dbo.lrnpassion_addons (
@@ -359,13 +382,37 @@ CREATE TABLE dbo.lrnpassion_addons (
     addon_group_id INT NOT NULL,
     addon_name NVARCHAR(60) NOT NULL,
     price DECIMAL(10,2) NOT NULL CONSTRAINT DF_lrnpassion_addons_price DEFAULT (0),
+    ingredient_id INT NULL,
+    ingredient_quantity DECIMAL(10,2) NULL,
     is_available BIT NOT NULL CONSTRAINT DF_lrnpassion_addons_is_available DEFAULT (1),
     sort_order INT NOT NULL CONSTRAINT DF_lrnpassion_addons_sort_order DEFAULT (0),
     archived_at DATETIME2(0) NULL,
     CONSTRAINT PK_lrnpassion_addons PRIMARY KEY (addon_id),
-    CONSTRAINT FK_lrnpassion_addons_addon_group_id FOREIGN KEY (addon_group_id) REFERENCES dbo.lrnpassion_addon_groups (addon_group_id)
+    CONSTRAINT FK_lrnpassion_addons_addon_group_id FOREIGN KEY (addon_group_id) REFERENCES dbo.lrnpassion_addon_groups (addon_group_id),
+    CONSTRAINT FK_lrnpassion_addons_ingredient_id FOREIGN KEY (ingredient_id) REFERENCES dbo.lrnpassion_ingredients (ingredient_id)
 );
 CREATE INDEX IX_lrnpassion_addons_addon_group_id ON dbo.lrnpassion_addons (addon_group_id);
+CREATE INDEX IX_lrnpassion_addons_ingredient_id ON dbo.lrnpassion_addons (ingredient_id);
+GO
+
+/* ---- lrnpassion_product_ingredients — Menu ----
+   Recipes: how much of each key ingredient one serving of a made-to-order item uses, for every size (size_id NULL) or for one size only (a 16 oz cup). An item's servings left = the smallest stock ÷ amount. */
+CREATE TABLE dbo.lrnpassion_product_ingredients (
+    product_ingredient_id INT IDENTITY(1,1) NOT NULL,
+    product_id INT NOT NULL,
+    size_id INT NULL,
+    ingredient_id INT NOT NULL,
+    quantity DECIMAL(10,2) NOT NULL,
+    archived_at DATETIME2(0) NULL,
+    CONSTRAINT PK_lrnpassion_product_ingredients PRIMARY KEY (product_ingredient_id),
+    CONSTRAINT CK_lrnpassion_product_ingredients_qty CHECK (quantity > 0),
+    CONSTRAINT FK_lrnpassion_product_ingredients_product_id FOREIGN KEY (product_id) REFERENCES dbo.lrnpassion_products (product_id),
+    CONSTRAINT FK_lrnpassion_product_ingredients_size_id FOREIGN KEY (size_id) REFERENCES dbo.lrnpassion_product_sizes (size_id),
+    CONSTRAINT FK_lrnpassion_product_ingredients_ingredient_id FOREIGN KEY (ingredient_id) REFERENCES dbo.lrnpassion_ingredients (ingredient_id)
+);
+CREATE INDEX IX_lrnpassion_product_ingredients_product_id ON dbo.lrnpassion_product_ingredients (product_id);
+CREATE INDEX IX_lrnpassion_product_ingredients_size_id ON dbo.lrnpassion_product_ingredients (size_id);
+CREATE INDEX IX_lrnpassion_product_ingredients_ingredient_id ON dbo.lrnpassion_product_ingredients (ingredient_id);
 GO
 
 /* ---- lrnpassion_product_addon_groups — Menu ----
@@ -554,6 +601,30 @@ CREATE TABLE dbo.lrnpassion_order_item_addons (
 );
 CREATE INDEX IX_lrnpassion_order_item_addons_order_item_id ON dbo.lrnpassion_order_item_addons (order_item_id);
 CREATE INDEX IX_lrnpassion_order_item_addons_addon_id ON dbo.lrnpassion_order_item_addons (addon_id);
+GO
+
+/* ---- lrnpassion_ingredient_movements — Inventory batches ----
+   Every change to an ingredient's stock: restocked, used by an order, returned from a cancelled order, wasted or a count corrected. stock_after keeps the running balance. */
+CREATE TABLE dbo.lrnpassion_ingredient_movements (
+    ingredient_movement_id BIGINT IDENTITY(1,1) NOT NULL,
+    ingredient_id INT NOT NULL,
+    movement_type NVARCHAR(10) NOT NULL,
+    quantity_change DECIMAL(12,2) NOT NULL,
+    stock_after DECIMAL(12,2) NOT NULL,
+    order_item_id INT NULL,
+    performed_by INT NULL,
+    remarks NVARCHAR(255) NULL,
+    moved_at DATETIME2(0) NOT NULL CONSTRAINT DF_lrnpassion_ingredient_movements_moved_at DEFAULT (SYSDATETIME()),
+    CONSTRAINT PK_lrnpassion_ingredient_movements PRIMARY KEY (ingredient_movement_id),
+    CONSTRAINT CK_lrnpassion_ingredient_movements_movement_type CHECK (movement_type IN ('RESTOCK', 'USED', 'RETURNED', 'WASTED', 'ADJUSTED')),
+    CONSTRAINT CK_lrnpassion_ingredient_movements_qty CHECK (quantity_change <> 0),
+    CONSTRAINT FK_lrnpassion_ingredient_movements_ingredient_id FOREIGN KEY (ingredient_id) REFERENCES dbo.lrnpassion_ingredients (ingredient_id),
+    CONSTRAINT FK_lrnpassion_ingredient_movements_order_item_id FOREIGN KEY (order_item_id) REFERENCES dbo.lrnpassion_order_items (order_item_id),
+    CONSTRAINT FK_lrnpassion_ingredient_movements_performed_by FOREIGN KEY (performed_by) REFERENCES dbo.lrnpassion_users (user_id)
+);
+CREATE INDEX IX_lrnpassion_ingredient_movements_ingredient_id ON dbo.lrnpassion_ingredient_movements (ingredient_id);
+CREATE INDEX IX_lrnpassion_ingredient_movements_order_item_id ON dbo.lrnpassion_ingredient_movements (order_item_id);
+CREATE INDEX IX_lrnpassion_ingredient_movements_performed_by ON dbo.lrnpassion_ingredient_movements (performed_by);
 GO
 
 /* ---- lrnpassion_order_status_history — Orders, payments & chat ----

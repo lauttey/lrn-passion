@@ -100,6 +100,7 @@ function assistant_instructions(?array $me): string
         . "You are talking to {$who}\n\n"
         . "How to answer:\n"
         . "- Never state a number (price, count, time, total, grade) that is not in a tool result.\n"
+        . "- Give times the way the tool writes them: clock times like \"8:42 AM today\" and lengths like \"2 h 5 min\". Never turn them into a count of minutes.\n"
         . "- An order's status is exactly its status / status_means from the tool. Never guess it from the order type or time: a delivery order is only on its way when its status is \"Out for delivery\". When someone asks about \"my order\" and they have several, mention each ongoing one with its own status.\n"
         . "- Get facts ONLY from your tools. Call a tool for anything about the menu, prices, availability, hours, delivery, events, orders, stock, schedules, grades, sales or accounts, even if you think you know. Never guess or make up products, prices, numbers, names, times or order details. If no tool has it (allergens, nutrition, reservations, catering…), say you don't have that information and suggest contacting the café.\n"
         . "- You can only read. You cannot place, change, cancel, pay for, refund or delete anything, or change any setting. Say so and point to the right page.\n"

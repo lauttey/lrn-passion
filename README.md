@@ -60,7 +60,7 @@ Signing in or tapping **Order online** goes to the Order page for customers, Tod
 
 ## Inventory
 
-Baked goods are stocked in **batches** with expiry dates (made-to-order drinks and dishes have no stock; staff switch them on or off for the day).
+Food made ahead (pastries, and cooked food like rice meals) is stocked in **batches** with expiry dates. Made-to-order items (drinks) are limited by their **ingredients** instead: each has a recipe of key ingredients on **Manage Menu**, so it sells out by itself when one of them runs out. Staff can still switch any item off for the day.
 
 | Stock | Customers see |
 |---|---|
@@ -69,6 +69,15 @@ Baked goods are stocked in **batches** with expiry dates (made-to-order drinks a
 | Nothing left, or switched off today | **Unavailable**: gray photo and "(Unavailable)" |
 
 Orders take ready stock first (soonest expiry), then frozen pieces, and the order pop-up on the board says "Bake N from frozen" next to the item. On **Inventory** staff log a batch (into the freezer or ready), bake pieces from a frozen batch into a new ready batch, write off wasted or expired pieces, correct a count, and archive used-up batches. Every change is a movement in **Stock movements**.
+
+**Ingredients** (the Ingredients tab on Inventory):
+
+- Supervisors add ingredients (name, unit g / ml / pcs, low level, starting stock); staff **Restock** when a delivery comes in, **Count** at closing, and **Write off** what spilled or spoiled (count and write-off need a reason). Each change is logged in the ingredient log.
+- A recipe line says how much of an ingredient one serving uses, for every size or for one size (a 16 oz drink uses a 16 oz cup). Recipes cover the key ingredients only; an item without a recipe is not counted.
+- An add-on choice can use an ingredient too (Oat milk uses 200 ml of oat milk), set on the choice in the add-on group.
+- Placing an order uses up the ingredients of every made-to-order line; cancelling gives them back. The cart checks all lines together, so a latte and a mocha can't both take the last cup. Customers see "Only N left" when five or fewer servings remain, and the item turns unavailable at zero.
+- Rice meals and other cooked food go **In batches**: log each cook as a ready batch with a life span of a few hours.
+- On a database made before this, run `database/add-ingredient-stock.sql` once.
 
 ## Schedule and grades
 
@@ -178,7 +187,7 @@ lrn-passion/
 ├── database/              schema.sql, seed.sql, reset-small.sql, and one-time updates: move-uploads-folder.sql,
 │                          add-automatic-schedule.sql, add-opening-calendar.sql, upgrade-soft-delete.sql,
 │                          add-how-to-order.sql, add-station-management.sql,
-│                          add-supervisor-role.sql
+│                          add-supervisor-role.sql, add-ingredient-stock.sql
 ├── docs/                  ERD and data dictionary
 └── tools/                 model.py → build.sh regenerates the SQL, ERD, dictionary and demo data
 ```

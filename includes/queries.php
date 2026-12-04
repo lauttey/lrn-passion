@@ -100,11 +100,97 @@ function stock_summary(): array
     return $c = $out;
 }
 
+/** Ingredients in use (not archived or deleted), by id. Archived ones don't limit anything. */
+function ingredients_live(): array
+{
+    static $c = null;
+    return $c ??= index_by(sort_by(live_rows('ingredients'), 'sort_order'), 'ingredient_id');
+}
+
+/** Recipe lines of every product, by product id, leaving out ingredients that are archived or deleted. */
+function recipes_by_product(): array
+{
+    static $c = null;
+    if ($c === null) {
+        $ings = ingredients_live();
+        $c = group_by(array_filter(live_rows('product_ingredients'), fn ($l) => isset($ings[(int) $l['ingredient_id']])), 'product_id');
+    }
+    return $c;
+}
+
+/**
+ * What one order line uses: [ingredient_id => amount] for $qty of a product in one size with its add-on choices.
+ * Recipe lines for every size (size_id NULL) plus the lines for that size, plus each add-on that uses an ingredient.
+ */
+function recipe_need(int $productId, ?int $sizeId, array $addons, int $qty): array
+{
+    $ings = ingredients_live();
+    $need = [];
+    foreach (recipes_by_product()[$productId] ?? [] as $l) {
+        if ($l['size_id'] === null || (int) $l['size_id'] === (int) $sizeId) {
+            $need[(int) $l['ingredient_id']] = ($need[(int) $l['ingredient_id']] ?? 0) + (float) $l['quantity'] * $qty;
+        }
+    }
+    foreach ($addons as $a) {
+        $iid = (int) ($a['ingredient_id'] ?? 0);
+        if ($iid && isset($ings[$iid]) && (float) ($a['ingredient_quantity'] ?? 0) > 0) {
+            $need[$iid] = ($need[$iid] ?? 0) + (float) $a['ingredient_quantity'] * $qty;
+        }
+    }
+    return array_map(fn ($v) => round($v, 2), $need);
+}
+
+/** How many servings $need (per serving) allows with the stock now, and which ingredient runs out first. */
+function servings_from(array $need): array
+{
+    $ings = ingredients_live();
+    $best = null;
+    $short = null;
+    foreach ($need as $iid => $amt) {
+        if ($amt <= 0 || !isset($ings[$iid])) {
+            continue;
+        }
+        $n = (int) floor((float) $ings[$iid]['stock_on_hand'] / $amt + 1e-9);
+        if ($best === null || $n < $best) {
+            [$best, $short] = [$n, $ings[$iid]['ingredient_name']];
+        }
+    }
+    return ['servings' => $best, 'short' => $short];
+}
+
+/**
+ * Servings left of a made-to-order product with a recipe (null = no recipe: not counted, as before). Add-on
+ * choices aren't counted here (they're checked when ordering); each size is, and the product can be sold while any
+ * size can still be made.
+ *   ['servings' => most servings of any size, 'short' => ingredient that runs out first, 'by_size' => [size_id => n]]
+ */
+function made_to_order_limit(array $p): ?array
+{
+    $pid = (int) $p['product_id'];
+    if (empty(recipes_by_product()[$pid])) {
+        return null;
+    }
+    $sizes = $p['sizes'] ?? sort_by(array_values(array_filter(live_rows('product_sizes'), fn ($s) => (int) $s['product_id'] === $pid)), 'sort_order');
+    $bySize = [];
+    $best = null;
+    foreach ($sizes ?: [null] as $sz) {
+        $r = servings_from(recipe_need($pid, $sz ? (int) $sz['size_id'] : null, [], 1));
+        if ($r['servings'] === null) {
+            continue;   // nothing counted for this size
+        }
+        $bySize[$sz ? (int) $sz['size_id'] : 0] = $r['servings'];
+        if ($best === null || $r['servings'] > $best['servings']) {
+            $best = $r;
+        }
+    }
+    return $best ? $best + ['by_size' => $bySize] : null;
+}
+
 /**
  * What customers see for a product.
- *   AVAILABLE     ready stock (or made to order and switched on)
+ *   AVAILABLE     ready stock, or made to order and its ingredients allow at least one more (or it has no recipe)
  *   TAKES_LONGER  only frozen stock: baked to order, bake_minutes longer
- *   UNAVAILABLE   no stock, or switched off for today
+ *   UNAVAILABLE   no stock, an ingredient ran out, or switched off for today
  */
 function availability(array $p, ?array $stock = null): array
 {
@@ -115,7 +201,17 @@ function availability(array $p, ?array $stock = null): array
         return ['code' => 'UNAVAILABLE', 'label' => 'Unavailable', 'note' => 'Off the menu today', 'ready' => $ready, 'frozen' => $frozen, 'max' => 0];
     }
     if ($p['stock_mode'] === 'MADE_TO_ORDER') {
-        return ['code' => 'AVAILABLE', 'label' => 'Available', 'note' => 'Made to order', 'ready' => null, 'frozen' => null, 'max' => 20];
+        $lim = made_to_order_limit($p);
+        if (!$lim) {   // no recipe: not counted
+            return ['code' => 'AVAILABLE', 'label' => 'Available', 'note' => 'Made to order', 'ready' => null, 'frozen' => null, 'max' => 20];
+        }
+        $n = (int) $lim['servings'];
+        if ($n <= 0) {
+            return ['code' => 'UNAVAILABLE', 'label' => 'Unavailable', 'note' => 'Sold out for today', 'ready' => null, 'frozen' => null, 'max' => 0,
+                'servings' => 0, 'short' => $lim['short'], 'by_size' => $lim['by_size']];
+        }
+        return ['code' => 'AVAILABLE', 'label' => 'Available', 'note' => $n <= 5 ? "Only {$n} left" : 'Made to order', 'ready' => null, 'frozen' => null,
+            'max' => min(20, $n), 'servings' => $n, 'short' => $lim['short'], 'by_size' => $lim['by_size']];
     }
     if ($ready > 0) {
         return ['code' => 'AVAILABLE', 'label' => 'Available', 'note' => $ready <= 3 ? "Only {$ready} left" : null, 'ready' => $ready, 'frozen' => $frozen, 'max' => $ready + $frozen];
@@ -226,7 +322,8 @@ function addon_groups_admin(): array
         $out[] = [
             'id' => $gid, 'name' => $g['group_name'], 'type' => $g['selection_type'], 'required' => (int) $g['is_required'] === 1,
             'max' => $g['max_selections'] !== null ? (int) $g['max_selections'] : null, 'uses' => $uses[$gid] ?? 0,
-            'choices' => array_map(fn ($a) => ['id' => (int) $a['addon_id'], 'name' => $a['addon_name'], 'price' => (float) $a['price'], 'available' => (int) $a['is_available'] === 1], $opts),
+            'choices' => array_map(fn ($a) => ['id' => (int) $a['addon_id'], 'name' => $a['addon_name'], 'price' => (float) $a['price'], 'available' => (int) $a['is_available'] === 1,
+                'ingredient_id' => (int) ($a['ingredient_id'] ?? 0) ?: null, 'ingredient_quantity' => isset($a['ingredient_quantity']) ? (float) $a['ingredient_quantity'] : null], $opts),
             'options' => array_map(fn ($a) => $a['addon_name'] . ((float) $a['price'] ? ' +' . money_short($a['price']) : ''), $opts),
         ];
     }

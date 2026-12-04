@@ -1,10 +1,12 @@
 <?php
 /**
- * Staff: Inventory. Stock is kept in batches with expiry dates.
- *   Ready stock          → the product is Available
- *   Only frozen stock    → Takes longer (baked to order from the freezer)
- *   No stock / off today → Unavailable
- * Drinks and other made-to-order items have no batches; staff only switch them on or off for the day.
+ * Staff and supervisors: Inventory.
+ *   Batches          pastries, breads and cooked food (rice meals) are kept in batches with expiry dates.
+ *                    Ready stock → Available; only frozen → Takes longer; none / off today → Unavailable.
+ *   Made to order    drinks: made when ordered. With a recipe (Manage Menu) they're limited by their ingredients;
+ *                    without one they're not counted. Staff can still switch one off for the day.
+ *   Ingredients      key ingredients of the drinks (beans, milk, cups, syrups): restock, count and write off
+ *                    (staff); add, edit, archive and delete (supervisors). Every change is in the ingredient log.
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
 $me = require_page('staff.inventory');
@@ -21,6 +23,11 @@ unset($__p);
 $layout = chosen_layout('inventory', ['table' => 1, 'cards' => 1], 'table');
 $made = array_values(array_filter(catalog(), fn ($p) => $p['stock_mode'] === 'MADE_TO_ORDER'));
 $moves = recent_movements(200);
+$ingredients = ingredients_overview();
+$ingMoves = ingredient_movements_recent(200);
+$canEditIngredients = has_role('SUPERVISOR', $me);   // staff restock, count and write off; supervisors also add and edit
+$ingLow = count(array_filter($ingredients, fn ($i) => $i['state'] !== 'OK'));
+const ING_MOVE_LABELS = ['RESTOCK' => 'Restocked', 'USED' => 'Used by an order', 'RETURNED' => 'Returned', 'WASTED' => 'Written off', 'ADJUSTED' => 'Count corrected'];
 $availCounts = ['AVAILABLE' => 0, 'TAKES_LONGER' => 0, 'UNAVAILABLE' => 0];
 $expiring = 0;
 $expired = 0;
@@ -72,14 +79,16 @@ function stock_status(array $p): string
 
 $active = 'staff.inventory';
 $page_title = 'Inventory';
-$page_subtitle = 'Stock by batch, with expiry dates · what customers see follows these numbers';
+$page_subtitle = 'Batches with expiry dates, and the ingredients drinks are made from · what customers see follows these numbers';
 $page_actions = '<button type="button" class="btn btn-primary" data-add-batch="">' . icon('plus') . '<span class="btn-label">Log a batch</span></button>';
-$page_js = ['scripts/pages/inventory.js'];
-$page_data = ['batches' => $batchData, 'products' => $productData];
+$page_js = ['scripts/pages/inventory.js', 'scripts/pages/ingredients.js'];
+$page_data = ['batches' => $batchData, 'products' => $productData, 'canEditIngredients' => $canEditIngredients,
+    'ingredients' => array_column(array_map(fn ($i) => ['id' => $i['id'], 'name' => $i['name'], 'unit' => $i['unit'], 'stock' => $i['stock'],
+        'stockText' => $i['stock_text'], 'low' => $i['low']], $ingredients), null, 'id')];
 require ROOT_PATH . '/components/app-start.php';
 ?>
 <div class="stat-row">
-    <div class="stat"><span class="stat-label"><?= icon('check') ?>Available</span><span class="stat-value"><?= $availCounts['AVAILABLE'] ?></span><span class="stat-note">of <?= count($inv) ?> baked products have ready stock<?= $low ? " · {$low} running low" : '' ?></span></div>
+    <div class="stat"><span class="stat-label"><?= icon('check') ?>Available</span><span class="stat-value"><?= $availCounts['AVAILABLE'] ?></span><span class="stat-note">of <?= count($inv) ?> batch products have ready stock<?= $low ? " · {$low} running low" : '' ?></span></div>
     <div class="stat"><span class="stat-label"><?= icon('snow') ?>Takes longer</span><span class="stat-value"><?= $availCounts['TAKES_LONGER'] ?></span><span class="stat-note">only frozen stock, baked to order</span></div>
     <div class="stat"><span class="stat-label"><?= icon('x') ?>Unavailable</span><span class="stat-value"><?= $availCounts['UNAVAILABLE'] ?></span><span class="stat-note">sold out or switched off today</span></div>
     <div class="stat<?= $expiring ? ' is-warn' : '' ?>"><span class="stat-label"><?= icon('clock') ?>Expiring in 6 hours</span><span class="stat-value"><?= $expiring ?></span><span class="stat-note">ready pieces to sell first</span></div>
@@ -88,8 +97,9 @@ require ROOT_PATH . '/components/app-start.php';
 
 <div data-tab-scope>
     <div class="tabs" data-tabs role="tablist">
-        <button type="button" data-tab="stock" role="tab">Baked stock</button>
+        <button type="button" data-tab="stock" role="tab">Batches</button>
         <button type="button" data-tab="made" role="tab">Made to order</button>
+        <button type="button" data-tab="ingredients" role="tab">Ingredients<?= $ingLow ? ' <span class="tab-count is-warn">' . $ingLow . '</span>' : '' ?></button>
         <button type="button" data-tab="moves" role="tab">Stock movements</button>
     </div>
 
@@ -184,16 +194,91 @@ require ROOT_PATH . '/components/app-start.php';
     </section>
 
     <section data-panel="made" class="tab-panel" hidden>
-        <p class="muted" style="margin:14px 0">Drinks and other made-to-order items have no batches. Switch one off when an ingredient runs out; customers see it as unavailable until you switch it back on.</p>
+        <p class="muted" style="margin:14px 0">Drinks are made when ordered. An item with a recipe sells out by itself when one of its ingredients runs out (see Ingredients); one without a recipe isn't counted. You can still switch any of them off for the day.</p>
         <div class="made-list">
             <?php if (!$made): ?><?= empty_state('No made-to-order items', 'Drinks and other items without batches show up here.', '', 'box') ?><?php endif; ?>
             <?php foreach ($made as $p): ?>
             <div class="made-item<?= (int) $p['is_available'] ? '' : ' is-off' ?>">
                 <span class="cart-thumb"><img src="<?= e(url(product_image($p))) ?>" alt="" loading="lazy"></span>
-                <div class="grow"><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= money_short($p['base_price']) ?><?= $p['sizes'] ? ' and up' : '' ?></small></div>
+                <div class="grow"><strong><?= e($p['product_name']) ?></strong><small><?= e($p['category_name']) ?> · <?= money_short($p['base_price']) ?><?= $p['sizes'] ? ' and up' : '' ?></small>
+                    <?php $a = $p['availability']; if (isset($a['servings'])):
+                        $sizeName = array_column($p['sizes'], 'size_name', 'size_id');
+                        $per = count($a['by_size'] ?? []) > 1 ? ' (' . implode(' · ', array_map(fn ($sid, $n) => e($sizeName[$sid] ?? '') . ' ' . $n, array_keys($a['by_size']), $a['by_size'])) . ')' : ''; ?>
+                        <small class="made-left<?= $a['servings'] <= 0 ? ' is-out' : ($a['servings'] <= 5 ? ' is-low' : '') ?>"><?= $a['servings'] <= 0
+                            ? 'Sold out: out of ' . e(mb_strtolower($a['short']))
+                            : 'Enough for ' . (int) $a['servings'] . $per . ' · runs out first: ' . e(mb_strtolower($a['short'])) ?></small>
+                    <?php else: ?>
+                        <small class="made-left is-none">No recipe, not counted<?= can_open('admin.menu') ? ' · <a href="' . e(page_url('admin.menu')) . '#p' . (int) $p['product_id'] . '">Add a recipe</a>' : '' ?></small>
+                    <?php endif; ?></div>
                 <label class="switch"><input type="checkbox" data-available="<?= (int) $p['product_id'] ?>"<?= (int) $p['is_available'] ? ' checked' : '' ?>><span class="track"></span><span data-avail-label><?= (int) $p['is_available'] ? 'Available' : 'Off today' ?></span></label>
             </div>
             <?php endforeach; ?>
+        </div>
+    </section>
+
+    <section data-panel="ingredients" class="tab-panel" hidden>
+        <p class="muted" style="margin:14px 0">Key ingredients of the drinks. Every order uses them up by the drink's recipe (Manage Menu), and a cancelled order gives them back. Restock when a delivery comes in, count at closing, and write off what's spilled or spoiled.</p>
+        <div class="toolbar">
+            <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Ingredient or drink" data-search="#ing" aria-label="Search ingredients"></div>
+            <select class="select input-sm" data-filter="#ing" data-key="state" aria-label="Show">
+                <option value="">All ingredients</option><option value="LOW">Running low</option><option value="OUT">Out</option><option value="OK">Enough</option>
+            </select>
+            <span class="grow"></span>
+            <?php if ($canEditIngredients): ?><button type="button" class="btn btn-primary" data-ing-new><?= icon('plus') ?>Add ingredient</button><?php endif; ?>
+        </div>
+        <div class="panel table-wrap">
+            <table class="table" id="ing" data-empty="<?= $canEditIngredients ? 'No ingredients yet. Add the ones your drinks are made from, like espresso beans, fresh milk and cups.' : 'No ingredients yet. A supervisor adds them.' ?>">
+                <thead><tr><th>Ingredient</th><th class="num">In stock</th><th class="num">Low below</th><th>Used by</th><th>Last change</th><th><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                <?php foreach ($ingredients as $i): ?>
+                <tr data-state="<?= $i['state'] ?>" id="ing<?= $i['id'] ?>">
+                    <td><strong><?= e($i['name']) ?></strong><?= $i['state'] === 'OUT' ? ' <span class="badge tone-bad">Out</span>' : ($i['state'] === 'LOW' ? ' <span class="badge tone-warn">Low</span>' : '') ?></td>
+                    <td class="num nowrap"><strong class="<?= $i['state'] === 'OK' ? '' : 'bad-text' ?>"><?= e($i['stock_text']) ?></strong></td>
+                    <td class="num small muted nowrap"><?= e($i['low_text'] ?? '—') ?></td>
+                    <td class="small"><?= $i['used_by'] ? e(implode(', ', $i['used_by'])) : '<span class="faint">Not in any recipe yet</span>' ?></td>
+                    <td class="small muted nowrap"><?= $i['updated_at'] ? e(rel_time($i['updated_at'])) : '—' ?></td>
+                    <td class="row-actions">
+                        <button type="button" class="btn btn-sm" data-ing-act="restock" data-id="<?= $i['id'] ?>"><?= icon('plus') ?>Restock</button>
+                        <button type="button" class="btn btn-sm btn-ghost" data-ing-act="count" data-id="<?= $i['id'] ?>">Count</button>
+                        <button type="button" class="btn btn-sm btn-ghost" data-ing-act="waste" data-id="<?= $i['id'] ?>">Write off</button>
+                        <?php if ($canEditIngredients): ?>
+                        <button type="button" class="icon-btn" data-ing-edit="<?= $i['id'] ?>" title="Edit <?= e($i['name']) ?>" aria-label="Edit <?= e($i['name']) ?>"><?= icon('edit') ?></button>
+                        <?= remove_buttons('ingredients', $i['id'], $i['name'], ['compact' => true, 'note' => $i['used_by'] ? 'The drinks that use it stop being limited by it (' . implode(', ', $i['used_by']) . ').' : '']) ?>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <h2 class="section-title" style="margin-top:24px">Ingredient log</h2>
+        <div class="toolbar">
+            <div class="search-box"><?= icon('search') ?><input class="input" type="search" placeholder="Ingredient, drink or order" data-search="#ingmv" aria-label="Search the ingredient log"></div>
+            <select class="select input-sm" data-filter="#ingmv" data-key="type" aria-label="Change">
+                <option value="">All changes</option>
+                <?php foreach (ING_MOVE_LABELS as $k => $l): ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?>
+            </select>
+        </div>
+        <div class="panel table-wrap">
+            <table class="table table-compact" id="ingmv" data-page-size="25" data-empty="No ingredient changes yet. Restocking, counting, writing off or an order using an ingredient shows up here.">
+                <thead><tr><th>When</th><th>Ingredient</th><th>Change</th><th class="num">Amount</th><th class="num">Left after</th><th>Order</th><th>By</th><th>Note</th></tr></thead>
+                <tbody>
+                <?php foreach ($ingMoves as $m): $chg = (float) $m['quantity_change']; ?>
+                <tr data-type="<?= e($m['movement_type']) ?>">
+                    <td class="nowrap"><?= e(fmt_datetime($m['moved_at'])) ?></td>
+                    <td><?= e($m['ingredient_name']) ?></td>
+                    <td><span class="mv mv-<?= strtolower($m['movement_type']) ?>"><?= e(ING_MOVE_LABELS[$m['movement_type']] ?? $m['movement_type']) ?></span></td>
+                    <td class="num"><strong class="<?= $chg < 0 ? 'bad-text' : 'ok-text' ?>"><?= ($chg > 0 ? '+' : '−') . e(ingredient_amount(abs($chg), $m['unit'])) ?></strong></td>
+                    <td class="num small"><?= e(ingredient_amount((float) $m['stock_after'], $m['unit'])) ?></td>
+                    <td class="small"><?= $m['order_id'] ? '<a href="' . e(order_open_url((int) $m['order_id'])) . '">' . e($m['order_number']) . '</a>' . ($m['product_name'] ? ' · ' . e($m['product_name']) : '') : '<span class="faint">—</span>' ?></td>
+                    <td class="small"><?= e($m['by']) ?></td>
+                    <td class="small muted"><?= e($m['remarks'] ?? '') ?></td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            <div class="pager" data-pager="#ingmv"></div>
         </div>
     </section>
 

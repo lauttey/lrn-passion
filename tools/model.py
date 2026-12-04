@@ -62,7 +62,7 @@ def ARCHIVED(desc="When the row was archived (NULL = in use). Nothing is ever de
 
 # Tables an admin can both archive (restorable from Manage → Archive) and delete (hidden for good, kept as a record).
 ARCHIVE_AND_DELETE = ("users", "categories", "products", "addon_groups", "site_sections", "carousel_slides",
-                      "site_events", "gallery_photos", "inventory_batches", "stations")
+                      "site_events", "gallery_photos", "inventory_batches", "stations", "ingredients")
 
 
 def ARCHIVED_RESTORABLE():
@@ -314,6 +314,22 @@ add(Table("addon_groups", "catalog",
         ARCHIVED_RESTORABLE(), DELETED(),
     ]))
 
+# Defined before addons and the recipes, which point at it. Drawn with Inventory.
+add(Table("ingredients", "inventory",
+    "Key ingredients of made-to-order items (drinks): beans, milk, cups, syrups. Staff restock, count and write "
+    "them off on Inventory; every order uses them up by its recipe. A made-to-order item with a recipe sells out "
+    "when one of its ingredients runs out.",
+    [
+        ID("ingredient_id"),
+        Col("ingredient_name", "NVARCHAR(60)", unique=True, desc="e.g. Espresso beans, Fresh milk, 12 oz cups"),
+        Col("unit", "NVARCHAR(5)", check=enum("g", "ml", "pcs"), desc="How it is counted: grams, millilitres or pieces"),
+        Col("stock_on_hand", "DECIMAL(12,2)", default="0", desc="How much is left now"),
+        Col("low_stock_level", "DECIMAL(12,2)", null=True, desc="Warn staff when the stock drops under this (NULL = no warning)"),
+        Col("sort_order", "INT", default="0", desc="Order shown"),
+        CREATED(), UPDATED(), ARCHIVED_RESTORABLE(), DELETED(),
+    ],
+    checks=[("stock", "stock_on_hand >= 0")]))
+
 add(Table("addons", "catalog",
     "Options inside an add-on group, each with its own price.",
     [
@@ -321,10 +337,26 @@ add(Table("addons", "catalog",
         Col("addon_group_id", "INT", fk=("addon_groups", "addon_group_id"), card="1..*", desc="Group"),
         Col("addon_name", "NVARCHAR(60)", desc="e.g. Oat milk, Extra shot"),
         Col("price", "DECIMAL(10,2)", default="0", desc="Added per item"),
+        Col("ingredient_id", "INT", null=True, fk=("ingredients", "ingredient_id"),
+            desc="Ingredient this choice uses up, e.g. Extra shot uses espresso beans (NULL = none)"),
+        Col("ingredient_quantity", "DECIMAL(10,2)", null=True, desc="How much of it one item with this choice uses"),
         Col("is_available", "BIT", default="1", desc="1 = can be chosen today"),
         Col("sort_order", "INT", default="0", desc="Order shown"),
         ARCHIVED(),
     ]))
+
+add(Table("product_ingredients", "catalog",
+    "Recipes: how much of each key ingredient one serving of a made-to-order item uses, for every size "
+    "(size_id NULL) or for one size only (a 16 oz cup). An item's servings left = the smallest stock ÷ amount.",
+    [
+        ID("product_ingredient_id"),
+        Col("product_id", "INT", fk=("products", "product_id"), desc="Made-to-order product"),
+        Col("size_id", "INT", null=True, fk=("product_sizes", "size_id"), desc="Only for this size (NULL = every size)"),
+        Col("ingredient_id", "INT", fk=("ingredients", "ingredient_id"), desc="Ingredient used"),
+        Col("quantity", "DECIMAL(10,2)", desc="Amount one serving uses, in the ingredient's unit"),
+        ARCHIVED(),
+    ],
+    checks=[("qty", "quantity > 0")]))
 
 add(Table("product_addon_groups", "catalog",
     "Which add-on groups apply to which products (many-to-many).",
@@ -458,6 +490,24 @@ add(Table("order_item_addons", "orders",
         Col("addon_name", "NVARCHAR(60)", desc="Add-on name at the time of order"),
         Col("addon_price", "DECIMAL(10,2)", desc="Add-on price at the time of order"),
     ]))
+
+add(Table("ingredient_movements", "inventory",
+    "Every change to an ingredient's stock: restocked, used by an order, returned from a cancelled order, wasted "
+    "or a count corrected. stock_after keeps the running balance.",
+    [
+        ID("ingredient_movement_id", big=True),
+        Col("ingredient_id", "INT", fk=("ingredients", "ingredient_id"), card="1..*", desc="Ingredient changed"),
+        Col("movement_type", "NVARCHAR(10)", check=enum("RESTOCK", "USED", "RETURNED", "WASTED", "ADJUSTED"),
+            desc="Why the stock changed"),
+        Col("quantity_change", "DECIMAL(12,2)", desc="Amount added (+) or taken (−), in the ingredient's unit"),
+        Col("stock_after", "DECIMAL(12,2)", desc="Stock left after this change"),
+        Col("order_item_id", "INT", null=True, fk=("order_items", "order_item_id"),
+            desc="Order line that used or returned it"),
+        Col("performed_by", "INT", null=True, fk=("users", "user_id"), desc="Who did it (NULL = the system)"),
+        Col("remarks", "NVARCHAR(255)", null=True, desc="Reason or notes"),
+        Col("moved_at", "DATETIME2(0)", default="SYSDATETIME()", desc="When it happened"),
+    ],
+    checks=[("qty", "quantity_change <> 0")]))
 
 add(Table("order_status_history", "orders",
     "Every status change of an order; powers the progress tracker and the timing numbers in Analytics.",

@@ -28,7 +28,7 @@ ACTOR_FKS = {
     ("order_status_history", "changed_by"), ("payments", "received_by"), ("order_deliveries", "runner_id"),
     ("site_sections", "updated_by"), ("audit_logs", "user_id"), ("system_settings", "updated_by"),
     ("schedule_days", "updated_by"), ("cafe_special_days", "created_by"),
-    ("customer_favorites", "user_id"),
+    ("customer_favorites", "user_id"), ("ingredient_movements", "performed_by"),
 }
 
 # How each relationship reads from the parent (left) to the child (right).
@@ -48,7 +48,10 @@ VERBS = {
     ("order_message_reads", "user_id"): "reads", ("order_message_reads", "last_read_message_id"): "last read",
     ("lrn_rooms", "building_id"): "has rooms", ("order_deliveries", "order_id"): "delivered as", ("order_deliveries", "room_id"): "receives",
     ("carousel_slides", "product_id"): "spotlighted in", ("carousel_slide_buttons", "slide_id"): "has buttons",
-    ("featured_items", "product_id"): "featured as", ("notifications", "user_id"): "receives", ("notifications", "order_id"): "triggers",
+    ("featured_items", "product_id"): "featured as",
+    ("addons", "ingredient_id"): "used by", ("product_ingredients", "product_id"): "made with", ("product_ingredients", "size_id"): "sized in",
+    ("product_ingredients", "ingredient_id"): "in recipe", ("ingredient_movements", "ingredient_id"): "moves in",
+    ("ingredient_movements", "order_item_id"): "uses up", ("ingredient_movements", "performed_by"): "moved ingredients", ("notifications", "user_id"): "receives", ("notifications", "order_id"): "triggers",
     # staff actions (listed, not drawn)
     ("users", "created_by"): "created", ("user_roles", "assigned_by"): "assigned", ("duty_assignments", "assigned_by"): "scheduled",
     ("duty_grades", "graded_by"): "graded", ("inventory_batches", "created_by"): "logged", ("inventory_movements", "performed_by"): "moved stock",
@@ -117,11 +120,11 @@ FULL_LAYOUT = dict(
         delivery=[[dict(t="lrn_buildings", y=140)],
                   [dict(t="lrn_rooms", align="building_id")],
                   [dict(t="order_deliveries", align="room_id")]],
-        inventory=[[dict(t="inventory_batches", y=0)],
-                   [dict(t="inventory_movements", align="order_item_id", dy=100)]],
+        inventory=[[dict(t="inventory_batches", y=0), dict(t="ingredients", y=700)],
+                   [dict(t="inventory_movements", align="order_item_id", dy=100), dict(t="ingredient_movements", align="ingredient_id")]],
         catalog=[[dict(t="categories", y=30)],
-                 [dict(t="products", align="category_id"), dict(t="addon_groups", y=430)],
-                 [dict(t="product_sizes", align="product_id"), dict(t="product_addon_groups", align="addon_group_id"), dict(t="addons", y=550), "customer_favorites"]],
+                 [dict(t="products", align="category_id"), dict(t="addon_groups", y=450)],
+                 [dict(t="product_sizes", align="product_id"), dict(t="product_addon_groups", align="addon_group_id"), dict(t="addons", y=600), "customer_favorites", "product_ingredients"]],
         website=[[dict(t="featured_items", y=-100), dict(t="carousel_slides", y=120)],
                  [dict(t="carousel_slide_buttons", align="slide_id"), "site_events"],
                  [dict(t="site_sections", y=-100), "gallery_photos"]],

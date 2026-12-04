@@ -50,10 +50,25 @@
     "<button type='button' class='icon-btn is-archive' data-archive-row='addon_groups:" + g.id + "' data-name='the " + App.esc(g.name) + " add-on group' data-note='" + App.esc(g.uses ? "It leaves the " + g.uses + " product" + (g.uses === 1 ? "" : "s") + " that use it; past orders keep their add-ons." : "") + "' title='Archive the " + App.esc(g.name) + " group' aria-label='Archive the " + App.esc(g.name) + " group'>" + App.icon("archive") + "</button>" +
     "<button type='button' class='icon-btn is-delete' data-delete-row='addon_groups:" + g.id + "' data-name='the " + App.esc(g.name) + " add-on group' data-note='" + App.esc(g.uses ? "It's taken off the " + g.uses + " product" + (g.uses === 1 ? "" : "s") + " that use it; past orders keep their add-ons." : "") + "' title='Delete the " + App.esc(g.name) + " group' aria-label='Delete the " + App.esc(g.name) + " group'>" + App.icon("trash") + "</button></div>").join("") ||
     "<p class='muted small'>No add-on groups yet. Make one with New add-on group.</p>";
+  // ---------- ingredients (recipes of made-to-order items, and what an add-on choice uses) ----------
+  const INGS = P.ingredients || [];
+  const ingUnit = (id) => (INGS.find((i) => i.id === Number(id)) || {}).unit || "";
+  const ingOptions = (sel, none) => "<option value=''>" + none + "</option>" + INGS.map((i) => "<option value='" + i.id + "'" + (Number(sel) === i.id ? " selected" : "") + ">" + App.esc(i.name) + " (" + i.unit + ")</option>").join("");
+  // a unit tag that follows the ingredient picked in the same row
+  document.addEventListener("change", (e) => {
+    const s = e.target.closest("[data-ing-pick]");
+    if (!s) return;
+    const tag = s.parentElement.querySelector("[data-ing-unit]");
+    if (tag) tag.textContent = ingUnit(s.value);
+  });
+
   const choiceRow = (c) => "<div class='choice-row' data-choice='" + (c ? c.id : 0) + "'><input class='input' data-c-name maxlength='60' placeholder='e.g. Oat milk' value='" + App.esc(c ? c.name : "") + "' aria-label='Choice name'>" +
     "<input class='input' data-c-price type='number' min='0' step='0.01' inputmode='decimal' placeholder='+ ₱0' value='" + (c && c.price ? c.price : "") + "' aria-label='Price added'>" +
     "<label class='switch' title='Can be chosen today'><input type='checkbox' data-c-on" + (!c || c.available ? " checked" : "") + "><span class='track'></span><span class='sr-only'>Available today</span></label>" +
-    "<button type='button' class='icon-btn is-delete' data-c-x title='Delete this choice' aria-label='Delete this choice'>" + App.icon("trash") + "</button></div>";
+    "<button type='button' class='icon-btn is-delete' data-c-x title='Delete this choice' aria-label='Delete this choice'>" + App.icon("trash") + "</button>" +
+    (INGS.length ? "<div class='choice-ing'><span class='small muted'>Uses</span><select class='select input-sm' data-c-ing data-ing-pick aria-label='Ingredient this choice uses'>" + ingOptions(c && c.ingredient_id, "No ingredient") + "</select>" +
+      "<input class='input input-sm' data-c-ingq type='number' min='0' step='0.01' inputmode='decimal' placeholder='Amount' value='" + (c && c.ingredient_quantity ? c.ingredient_quantity : "") + "' aria-label='Amount one item with this choice uses'>" +
+      "<span class='unit-tag' data-ing-unit>" + App.esc(ingUnit(c && c.ingredient_id)) + "</span></div>" : "") + "</div>";
 
   // create (g = null) or edit a group with its choices; onSaved(groupId) after saving
   function groupDialog(g, onSaved) {
@@ -68,7 +83,7 @@
         "<label><input type='radio' name='selection_type' value='MULTIPLE'" + (g.type === "MULTIPLE" ? " checked" : "") + "><span>Pick several</span></label></div></div>" +
         "<div class='field' data-max-field><label for='ag-max'>Most choices <span class='faint'>(empty = no limit)</span></label><input class='input' id='ag-max' name='max_selections' type='number' min='1' step='1' value='" + (g.max || "") + "'></div></div>" +
         "<label class='check' style='margin-top:12px'><input type='checkbox' name='is_required' data-single" + (g.required ? " checked" : "") + "><span>Customers must choose (required)</span></label>" +
-        "<h3 class='pe-h'>Choices <small>Name, price added to the item, and whether it can be chosen today</small></h3>" +
+        "<h3 class='pe-h'>Choices <small>Name, price added to the item, whether it can be chosen today" + (INGS.length ? ", and the ingredient it uses up (e.g. Oat milk: 200 ml of oat milk)" : "") + "</small></h3>" +
         "<div class='choice-rows' data-choices>" + (g.choices.length ? g.choices.map(choiceRow).join("") : choiceRow(null)) + "</div>" +
         "<button type='button' class='btn btn-sm btn-ghost' data-c-add>" + App.icon("plus") + "Add a choice</button>" +
         "<p class='form-error'></p>",
@@ -95,6 +110,7 @@
       err.textContent = "";
       const options = [...list.querySelectorAll(".choice-row")].map((r) => ({
         addon_id: Number(r.dataset.choice), addon_name: r.querySelector("[data-c-name]").value.trim(), price: r.querySelector("[data-c-price]").value, is_available: r.querySelector("[data-c-on]").checked ? 1 : 0,
+        ingredient_id: r.querySelector("[data-c-ing]") ? r.querySelector("[data-c-ing]").value : "", ingredient_quantity: r.querySelector("[data-c-ingq]") ? r.querySelector("[data-c-ingq]").value : "",
       })).filter((o) => o.addon_name || o.price);
       const bad = options.find((o) => !o.addon_name);
       if (bad) { err.textContent = "Every choice needs a name (one has only a price)."; return; }
@@ -114,7 +130,7 @@
   function productDialog(p, catId) {
     const isNew = !p;
     p = p || { product_id: 0, product_name: "", sku: "", category_id: Number(catId) || (P.categories[0] || {}).id, description: "", base_price: "", image_path: "", image_url: App.url("assets/images/products/bread.svg"),
-      stock_mode: "BATCHES", frozen_shelf_days: "", ready_shelf_hours: 24, bake_minutes: "", low_stock_level: "", is_available: 1, sizes: [], addon_group_ids: [] };
+      stock_mode: "BATCHES", frozen_shelf_days: "", ready_shelf_hours: 24, bake_minutes: "", low_stock_level: "", is_available: 1, sizes: [], addon_group_ids: [], recipe: [] };
     const val = (v) => (v === null || v === undefined ? "" : v);
     const body =
       "<div class='pe'>" +
@@ -137,14 +153,20 @@
       "<div class='pe-groups' data-groups>" + groupRows(p.addon_group_ids) + "</div>" +
       "<button type='button' class='btn btn-sm btn-ghost' data-group-new>" + App.icon("plus") + "New add-on group</button>" +
       "<h3 class='pe-h'>Stock</h3><div class='choices' style='grid-template-columns:repeat(2,minmax(0,1fr))'>" +
-      "<label class='choice'><input type='radio' name='stock_mode' value='BATCHES'" + (p.stock_mode !== "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("snow") + "<span class='choice-title'>Baked in batches</span><span class='choice-sub'>Counted in Inventory, with expiry dates</span></span></label>" +
-      "<label class='choice'><input type='radio' name='stock_mode' value='MADE_TO_ORDER'" + (p.stock_mode === "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("check") + "<span class='choice-title'>Made to order</span><span class='choice-sub'>Drinks and dishes, no stock count</span></span></label></div>" +
+      "<label class='choice'><input type='radio' name='stock_mode' value='BATCHES'" + (p.stock_mode !== "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("snow") + "<span class='choice-title'>In batches</span><span class='choice-sub'>Baked or cooked ahead (pastries, rice meals): counted in Inventory, with expiry dates</span></span></label>" +
+      "<label class='choice'><input type='radio' name='stock_mode' value='MADE_TO_ORDER'" + (p.stock_mode === "MADE_TO_ORDER" ? " checked" : "") + "><span class='choice-body'>" + App.icon("check") + "<span class='choice-title'>Made to order</span><span class='choice-sub'>Made when ordered (drinks): limited by the ingredients in its recipe</span></span></label></div>" +
       "<div class='form-grid pe-batch' data-batch-fields style='margin-top:12px;grid-template-columns:repeat(4,minmax(0,1fr))'>" +
       "<div class='field'><label for='pe-fz'>Days frozen</label><input class='input' id='pe-fz' name='frozen_shelf_days' type='number' min='0' value='" + val(p.frozen_shelf_days) + "' placeholder='Not frozen'></div>" +
       "<div class='field'><label for='pe-rh'>Product life span (hours)</label><span class='unit-field' data-unit='hr'><input class='input' id='pe-rh' name='ready_shelf_hours' type='number' min='1' step='1' inputmode='numeric' placeholder='24' value='" + val(p.ready_shelf_hours) + "'></span></div>" +
       "<div class='field'><label for='pe-bm'>Bake minutes</label><span class='unit-field' data-unit='min'><input class='input' id='pe-bm' name='bake_minutes' type='number' min='0' step='1' inputmode='numeric' value='" + val(p.bake_minutes) + "'></span></div>" +
       "<div class='field'><label for='pe-low'>Low below</label><input class='input' id='pe-low' name='low_stock_level' type='number' min='0' value='" + val(p.low_stock_level) + "'></div>" +
-      "<p class='help span-2' style='grid-column:1/-1'>Days frozen: leave empty if it is never frozen. Product life span: how many hours a baked batch can still be sold; it expires after that and can't be sold (24 if empty). Bake minutes: how much longer customers wait when only frozen stock is left. Low below: warn staff when ready pieces drop under this number.</p></div>" +
+      "<p class='help span-2' style='grid-column:1/-1'>For cooked food like rice meals, leave Days frozen and Bake minutes empty and set the life span to how long it stays good (e.g. 4 hours); log each cook on Inventory. Days frozen: leave empty if it is never frozen. Product life span: how many hours a baked batch can still be sold; it expires after that and can't be sold (24 if empty). Bake minutes: how much longer customers wait when only frozen stock is left. Low below: warn staff when ready pieces drop under this number.</p></div>" +
+      "<div class='pe-recipe' data-recipe-box><h3 class='pe-h'>Recipe <small>Key ingredients one serving uses, for every size or one size. It sells out by itself when one runs out. Leave empty to not count it.</small></h3>" +
+      (INGS.length
+        ? "<div class='recipe-rows' data-recipe></div><button type='button' class='btn btn-sm btn-ghost' data-recipe-add>" + App.icon("plus") + "Add an ingredient</button>" +
+          (p.servings !== null && p.servings !== undefined ? "<p class='help'>" + (p.servings > 0 ? "Enough for " + p.servings + " more right now; " + App.esc((p.short || "").toLowerCase()) + " runs out first." : "Sold out right now: out of " + App.esc((p.short || "").toLowerCase()) + ".") + "</p>" : "")
+        : "<p class='muted small'>No ingredients yet. Add them on " + (P.inventoryUrl ? "<a href='" + App.esc(P.inventoryUrl) + "'>Inventory → Ingredients</a>" : "Inventory → Ingredients") + " first, then come back to give this item a recipe.</p>") +
+      "</div>" +
       "<p class='form-error'></p>";
     const dlg = App.dialog({ title: isNew ? "Add a product" : "Edit " + p.product_name, wide: true, body, autofocus: isNew,
       actions: [isNew ? "" : "<span style='margin-right:auto;display:flex;gap:4px'>" +
@@ -219,9 +241,44 @@
     f.querySelector("[name=product_name]").addEventListener("input", suggest);
     f.querySelector("[name=category_id]").addEventListener("change", suggest);
 
+    // recipe: one row per ingredient; the size list follows the sizes above
+    const recipeBox = f.querySelector("[data-recipe]");
+    const sizeNames = () => [...sizes.querySelectorAll("[data-size-name]")].map((x) => x.value.trim()).filter(Boolean);
+    const sizeOpts = (sel) => "<option value=''>Every size</option>" + sizeNames().map((n) => "<option" + (n === sel ? " selected" : "") + ">" + App.esc(n) + "</option>").join("") +
+      (sel && !sizeNames().includes(sel) ? "<option selected>" + App.esc(sel) + "</option>" : "");
+    const recipeRow = (r) => "<div class='recipe-row'><select class='select' data-r-ing data-ing-pick aria-label='Ingredient'>" + ingOptions(r && r.ingredient_id, "Choose an ingredient") + "</select>" +
+      "<span class='ing-amount'><input class='input' data-r-qty type='number' min='0' step='0.01' inputmode='decimal' placeholder='Amount' value='" + (r ? r.quantity : "") + "' aria-label='Amount per serving'>" +
+      "<span class='unit-tag' data-ing-unit>" + App.esc(ingUnit(r && r.ingredient_id)) + "</span></span>" +
+      "<select class='select' data-r-size aria-label='For which size'>" + sizeOpts(r ? r.size_name : "") + "</select>" +
+      "<button type='button' class='icon-btn is-delete' data-r-x aria-label='Remove this ingredient' title='Remove this ingredient'>" + App.icon("trash") + "</button></div>";
+    if (recipeBox) {
+      recipeBox.innerHTML = (p.recipe || []).map(recipeRow).join("");
+      f.querySelector("[data-recipe-add]").addEventListener("click", () => { recipeBox.insertAdjacentHTML("beforeend", recipeRow(null)); recipeBox.lastElementChild.querySelector("select").focus(); });
+      recipeBox.addEventListener("click", (e) => { const x = e.target.closest("[data-r-x]"); if (x) x.closest(".recipe-row").remove(); });
+      // renaming, adding or removing a size refreshes each row's size list (keeping what was picked)
+      const refreshSizes = (from, to) => recipeBox.querySelectorAll("[data-r-size]").forEach((s) => {
+        const v = from && s.value === from ? to : s.value;
+        s.innerHTML = sizeOpts(v);
+        s.value = sizeNames().includes(v) ? v : "";
+      });
+      // a renamed size keeps its recipe lines
+      sizes.addEventListener("focusin", (e) => { if (e.target.matches("[data-size-name]")) e.target.dataset.was = e.target.value.trim(); });
+      sizes.addEventListener("change", (e) => {
+        const t = e.target.matches("[data-size-name]") ? e.target : null;
+        refreshSizes(t && t.dataset.was, t && t.value.trim());
+        if (t) t.dataset.was = t.value.trim();
+      });
+      new MutationObserver(() => refreshSizes()).observe(sizes, { childList: true });
+    }
+
     // stock fields
     const batchBox = f.querySelector("[data-batch-fields]");
-    const syncMode = () => { batchBox.hidden = (f.querySelector("[name=stock_mode]:checked") || {}).value === "MADE_TO_ORDER"; };
+    const recipeWrap = f.querySelector("[data-recipe-box]");
+    const syncMode = () => {
+      const made = (f.querySelector("[name=stock_mode]:checked") || {}).value === "MADE_TO_ORDER";
+      batchBox.hidden = made;
+      recipeWrap.hidden = !made;
+    };
     f.querySelectorAll("[name=stock_mode]").forEach((r) => r.addEventListener("change", syncMode));
     syncMode();
 
@@ -230,6 +287,11 @@
       const d = App.formData(f);
       d.sizes = Array.from(sizes.querySelectorAll(".size-row")).map((r) => ({ size_name: r.querySelector("[data-size-name]").value, price_adjustment: r.querySelector("[data-size-add]").value || 0 }));
       d.addon_group_ids = d.addon_group_ids || [];
+      if (recipeBox) {
+        d.recipe = [...recipeBox.querySelectorAll(".recipe-row")].map((r) => ({ ingredient_id: r.querySelector("[data-r-ing]").value, quantity: r.querySelector("[data-r-qty]").value, size_name: r.querySelector("[data-r-size]").value }))
+          .filter((r) => r.ingredient_id || r.quantity);
+        if (d.recipe.some((r) => !r.ingredient_id)) { err.textContent = "Choose the ingredient for every recipe line, or remove the empty line."; return; }
+      }
       App.busy(f.querySelector("[type=submit]"), async () => {
         try { const r = await api(Object.assign({ action: "save_product", product_id: p.product_id }, d)); reloadAt("p" + r.product_id, (isNew ? "Added " : "Saved ") + d.product_name + "."); }
         catch (ex) { err.textContent = ex.message; }

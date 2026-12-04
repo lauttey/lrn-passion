@@ -246,6 +246,37 @@ function price_cart(array $lines): array
             fail("Only {$left} {$p['product_name']} left. Lower the quantity in your cart.");
         }
     }
+    // made-to-order items with a recipe: all the lines together must fit the ingredients left (a latte and a mocha
+    // share the beans and the cups). Each line keeps what it uses, so place_order() can take exactly that.
+    $use = [];
+    foreach ($out as $i => $l) {
+        if ($l['product']['stock_mode'] !== 'MADE_TO_ORDER') {
+            continue;
+        }
+        $out[$i]['ingredients'] = recipe_need((int) $l['product']['product_id'], $l['size'] ? (int) $l['size']['size_id'] : null, $l['addons'], $l['qty']);
+        foreach ($out[$i]['ingredients'] as $iid => $amt) {
+            $use[$iid] = ($use[$iid] ?? 0) + $amt;
+        }
+    }
+    $ings = ingredients_live();
+    foreach ($use as $iid => $amt) {
+        $left = (float) $ings[$iid]['stock_on_hand'];
+        if ($amt <= $left + 0.001) {
+            continue;
+        }
+        $ing = mb_strtolower($ings[$iid]['ingredient_name']);
+        $users = array_values(array_filter($out, fn ($l) => !empty($l['ingredients'][$iid])));
+        $l = $users[0];
+        $can = (int) floor($left / ($l['ingredients'][$iid] / $l['qty']) + 1e-9);
+        $what = $l['product']['product_name'] . ($l['size'] ? " ({$l['size']['size_name']})" : '');
+        if ($can <= 0) {
+            fail("{$what} can't be made right now: we've run out of {$ing}. Remove it, or pick another size or choice.");
+        }
+        if (count($users) > 1 && $l['ingredients'][$iid] <= $left + 0.001) {   // each line fits, but not all of them together
+            fail("We're running low on {$ing}: your cart needs more than the " . ingredient_amount($left, $ings[$iid]['unit']) . ' left. Lower some quantities in your cart.');
+        }
+        fail("We only have enough {$ing} left for {$can} more {$what}. Lower the quantity in your cart.");
+    }
     return $out;
 }
 
@@ -300,6 +331,45 @@ function return_stock_tx(StoreTx $tx, int $orderId, ?int $by, string $why): void
             move_stock_tx($tx, (int) $m['batch_id'], 'RETURNED', -(int) $m['quantity_change'], $by, (int) $m['order_item_id'], $why);
         }
     }
+    // ingredients the order used go back too (not for an ingredient deleted since)
+    foreach ($tx->all('ingredient_movements') as $m) {
+        if ($m['movement_type'] === 'USED' && in_array((int) $m['order_item_id'], $itemIds, true)) {
+            $ing = $tx->find('ingredients', ['ingredient_id' => $m['ingredient_id']]);
+            if ($ing && !is_deleted($ing)) {
+                move_ingredient_tx($tx, (int) $m['ingredient_id'], 'RETURNED', -(float) $m['quantity_change'], $by, (int) $m['order_item_id'], $why);
+            }
+        }
+    }
+}
+
+/** Take what an order line uses from each ingredient. Fails if someone else just took the last of one. */
+function take_ingredients_tx(StoreTx $tx, array $need, int $orderItemId, ?int $by): void
+{
+    foreach ($need as $iid => $amt) {
+        $ing = $tx->find('ingredients', ['ingredient_id' => $iid]);
+        if (!$ing || is_removed($ing) || $amt <= 0) {
+            continue;
+        }
+        if ((float) $ing['stock_on_hand'] + 0.001 < $amt) {
+            fail('Someone just ordered the last of the ' . mb_strtolower($ing['ingredient_name']) . '. Check your cart and try again.');
+        }
+        move_ingredient_tx($tx, (int) $iid, 'USED', -$amt, $by, $orderItemId);
+    }
+}
+
+/** Change an ingredient's stock and log it, with the running balance. Never below zero. */
+function move_ingredient_tx(StoreTx $tx, int $ingredientId, string $type, float $change, ?int $by, ?int $orderItemId = null, ?string $remarks = null): array
+{
+    $ing = $tx->find('ingredients', ['ingredient_id' => $ingredientId]);
+    $change = round($change, 2);
+    $new = round((float) $ing['stock_on_hand'] + $change, 2);
+    if ($new < 0) {
+        fail("There's only " . ingredient_amount((float) $ing['stock_on_hand'], $ing['unit']) . " of {$ing['ingredient_name']} left.");
+    }
+    $tx->update('ingredients', ['ingredient_id' => $ingredientId], ['stock_on_hand' => $new, 'updated_at' => now()]);
+    $tx->insert('ingredient_movements', ['ingredient_id' => $ingredientId, 'movement_type' => $type, 'quantity_change' => $change,
+        'stock_after' => $new, 'order_item_id' => $orderItemId, 'performed_by' => $by, 'remarks' => $remarks, 'moved_at' => now()]);
+    return $ing + ['new' => $new];
 }
 
 function next_order_number(StoreTx $tx): string
@@ -454,6 +524,8 @@ function place_order(array $actor, array $in, string $channel): array
                     $tx->update('order_items', ['order_item_id' => $it['order_item_id']], ['from_frozen_qty' => $frozen]);
                     $frozenTotal += $frozen;
                 }
+            } elseif (!empty($l['ingredients'])) {
+                take_ingredients_tx($tx, $l['ingredients'], (int) $it['order_item_id'], $isPos ? (int) $actor['user_id'] : null);
             }
         }
         if ($delivery) {
@@ -892,6 +964,160 @@ function adjust_batch(array $staff, int $batchId, int $newQty, string $reason): 
     });
 }
 
+// ───────────────────────────── ingredients (Inventory → Ingredients) ─────────────────────────────
+//
+// Key ingredients of made-to-order items. Staff restock, count and write them off; orders use them up by the recipe
+// (take_ingredients_tx) and cancelled orders give them back (return_stock_tx). Supervisors add and edit them.
+
+const INGREDIENT_UNITS = ['g' => 'grams', 'ml' => 'millilitres', 'pcs' => 'pieces'];
+
+/** Add (ingredient_id 0) or edit an ingredient: name, unit (only while new), low-stock level; a new one can start with stock. */
+function save_ingredient(array $me, array $in): array
+{
+    $id = (int) ($in['ingredient_id'] ?? 0);
+    $name = clean_text($in['ingredient_name'] ?? '', 60);
+    if ($name === '') {
+        fail('Name the ingredient, for example Fresh milk or 12 oz cups.');
+    }
+    foreach (kept_rows('ingredients') as $x) {
+        if ((int) $x['ingredient_id'] !== $id && strcasecmp($x['ingredient_name'], $name) === 0) {
+            fail('There is already an ingredient called ' . $x['ingredient_name'] . (is_archived($x) ? ' in Archive. Restore it there instead.' : '.'));
+        }
+    }
+    $num = function ($k, string $what) use ($in): ?float {
+        $v = $in[$k] ?? '';
+        if ($v === '' || $v === null) {
+            return null;
+        }
+        if (!is_numeric($v) || (float) $v < 0 || (float) $v > 10000000) {
+            fail("Enter {$what} as a number from 0.");
+        }
+        return round((float) $v, 2);
+    };
+    $low = $num('low_stock_level', 'the low-stock level');
+    $row = ['ingredient_name' => $name, 'low_stock_level' => $low];
+    return Store::transaction(function (StoreTx $tx) use ($me, $id, $in, $row, $num, $name) {
+        if ($id) {
+            $old = $tx->find('ingredients', ['ingredient_id' => $id]);
+            if (!$old || is_removed($old)) {
+                fail('That ingredient was not found. It may have been archived or deleted.');
+            }
+            $tx->update('ingredients', ['ingredient_id' => $id], $row + ['updated_at' => now()]);
+            [$o, $n] = diff_rows($old, $row);
+            if ($o) {
+                audit_tx($tx, 'UPDATE', 'Inventory', 'ingredients', $id, "Edited the ingredient {$name}", $o, $n);
+            }
+            return ['ingredient_id' => $id];
+        }
+        $unit = (string) ($in['unit'] ?? '');
+        if (!isset(INGREDIENT_UNITS[$unit])) {
+            fail('Choose how it is counted: grams, millilitres or pieces.');
+        }
+        $start = $num('stock_on_hand', 'the starting stock') ?? 0.0;
+        $max = max(array_merge([0], array_map(fn ($x) => (int) $x['sort_order'], live($tx->all('ingredients')))));
+        $ing = $tx->insert('ingredients', $row + ['unit' => $unit, 'stock_on_hand' => 0, 'sort_order' => $max + 1, 'created_at' => now(),
+            'updated_at' => null, 'archived_at' => null, 'deleted_at' => null]);
+        $id = (int) $ing['ingredient_id'];
+        if ($start > 0) {
+            move_ingredient_tx($tx, $id, 'RESTOCK', $start, (int) $me['user_id'], null, 'Starting stock');
+        }
+        audit_tx($tx, 'CREATE', 'Inventory', 'ingredients', $id, "Added the ingredient {$name}");
+        return ['ingredient_id' => $id];
+    });
+}
+
+/**
+ * Change an ingredient's stock by hand. $kind: RESTOCK (add $qty), WASTED (take $qty, reason needed) or
+ * ADJUSTED ($qty is the amount counted; the difference is logged, reason needed).
+ */
+function change_ingredient(array $me, int $id, string $kind, $qty, string $reason): array
+{
+    if (!is_numeric($qty) || (float) $qty < 0 || (float) $qty > 10000000) {
+        fail('Enter the amount as a number from 0.');
+    }
+    $qty = round((float) $qty, 2);
+    $reason = clean_text($reason, 255);
+    if ($kind !== 'RESTOCK' && $reason === '') {
+        fail($kind === 'WASTED' ? 'Say why it was thrown away, for example spilled or went sour.' : 'Say why the count is different, for example counted at closing.');
+    }
+    return Store::transaction(function (StoreTx $tx) use ($me, $id, $kind, $qty, $reason) {
+        $ing = $tx->find('ingredients', ['ingredient_id' => $id]);
+        if (!$ing || is_removed($ing)) {
+            fail('That ingredient was not found. It may have been archived or deleted.');
+        }
+        $have = (float) $ing['stock_on_hand'];
+        $change = match ($kind) {
+            'RESTOCK' => $qty,
+            'WASTED' => -$qty,
+            'ADJUSTED' => round($qty - $have, 2),
+            default => fail('Unknown change.'),
+        };
+        if ($kind !== 'ADJUSTED' && $qty <= 0) {
+            fail('Enter an amount above 0.');
+        }
+        if ($kind === 'WASTED' && $qty > $have + 0.001) {
+            fail("There's only " . ingredient_amount($have, $ing['unit']) . " of {$ing['ingredient_name']} to write off.");
+        }
+        if (abs($change) < 0.005) {
+            fail('That is already the amount on hand.');
+        }
+        $r = move_ingredient_tx($tx, $id, $kind, $change, (int) $me['user_id'], null, $reason ?: null);
+        return ['name' => $ing['ingredient_name'], 'stock' => $r['new'], 'text' => ingredient_amount($r['new'], $ing['unit'])];
+    });
+}
+
+/**
+ * Ingredients for Inventory → Ingredients, in order: stock, low flag, and the made-to-order items each one limits,
+ * with how many servings of each are left.
+ */
+function ingredients_overview(): array
+{
+    $uses = [];
+    $cat = catalog();
+    foreach (recipes_by_product() as $pid => $lines) {
+        if (!isset($cat[$pid])) {
+            continue;
+        }
+        foreach ($lines as $l) {
+            $uses[(int) $l['ingredient_id']][$pid] = $cat[$pid]['product_name'];
+        }
+    }
+    foreach ($cat as $p) {
+        foreach ($p['addon_groups'] as $g) {
+            foreach ($g['options'] as $a) {
+                if (!empty($a['ingredient_id'])) {
+                    $uses[(int) $a['ingredient_id']]['a' . $a['addon_id']] = $a['addon_name'] . ' (choice)';
+                }
+            }
+        }
+    }
+    return array_map(function ($i) use ($uses) {
+        $stock = (float) $i['stock_on_hand'];
+        $low = $i['low_stock_level'] !== null ? (float) $i['low_stock_level'] : null;
+        return ['id' => (int) $i['ingredient_id'], 'name' => $i['ingredient_name'], 'unit' => $i['unit'], 'stock' => $stock,
+            'stock_text' => ingredient_amount($stock, $i['unit']), 'low' => $low, 'low_text' => $low !== null ? ingredient_amount($low, $i['unit']) : null,
+            'state' => $stock <= 0 ? 'OUT' : ($low !== null && $stock < $low ? 'LOW' : 'OK'), 'used_by' => array_values($uses[(int) $i['ingredient_id']] ?? []),
+            'updated_at' => $i['updated_at']];
+    }, array_values(ingredients_live()));
+}
+
+/** Latest ingredient movements, newest first, with names. */
+function ingredient_movements_recent(int $limit = 200): array
+{
+    $ings = index_by(rows('ingredients'), 'ingredient_id');
+    $items = index_by(rows('order_items'), 'order_item_id');
+    $orders = index_by(rows('orders'), 'order_id');
+    $rows = rows('ingredient_movements');
+    usort($rows, fn ($a, $b) => (int) $b['ingredient_movement_id'] <=> (int) $a['ingredient_movement_id']);
+    return array_map(function ($m) use ($ings, $items, $orders) {
+        $ing = $ings[$m['ingredient_id']] ?? ['ingredient_name' => '?', 'unit' => ''];
+        $it = $m['order_item_id'] ? ($items[$m['order_item_id']] ?? null) : null;
+        return $m + ['ingredient_name' => $ing['ingredient_name'], 'unit' => $ing['unit'], 'by' => $m['performed_by'] ? user_name((int) $m['performed_by']) : 'Order',
+            'order_id' => $it ? (int) $it['order_id'] : null, 'order_number' => $it ? ($orders[$it['order_id']]['order_number'] ?? '') : null,
+            'product_name' => $it['product_name'] ?? null];
+    }, array_slice($rows, 0, $limit));
+}
+
 // ───────────────────────────── archive, restore, delete ─────────────────────────────
 //
 // Two ways to take something away, and nothing ever leaves the database:
@@ -909,6 +1135,7 @@ const ARCHIVABLE = [
     'site_events' => ['event_id', 'title', 'Home page', 'event', 'Home page'],
     'gallery_photos' => ['photo_id', 'caption', 'Home page', 'gallery photo', 'Home page'],
     'stations' => ['station_id', 'station_name', 'Schedule', 'station', 'Schedule'],
+    'ingredients' => ['ingredient_id', 'ingredient_name', 'Inventory', 'ingredient', 'Inventory'],
     'inventory_batches' => ['batch_id', 'batch_code', 'Inventory', 'batch', null],   // deleted only, never archived
 ];
 
@@ -1005,7 +1232,7 @@ function set_archived(string $table, int $id, bool $archive, ?array $me = null):
                 }
             }
             $orderCol = ['categories' => 'display_order', 'site_sections' => 'display_order', 'carousel_slides' => 'display_order',
-                'gallery_photos' => 'display_order', 'addon_groups' => 'sort_order', 'stations' => 'sort_order'][$table] ?? null;
+                'gallery_photos' => 'display_order', 'addon_groups' => 'sort_order', 'stations' => 'sort_order', 'ingredients' => 'sort_order'][$table] ?? null;
             if ($orderCol) {
                 $changes[$orderCol] = 1 + max(array_merge([0], array_map(fn ($x) => is_removed($x) ? 0 : (int) $x[$orderCol], $tx->all($table))));
             }
@@ -1111,6 +1338,8 @@ function archived_items(?array $me = null): array
                 $item['note'] = ($cat['category_name'] ?? '') . (is_archived($cat) ? ' (archived too: restore it first)' : '');
             } elseif ($table === 'users') {
                 $item['note'] = $r['email'];
+            } elseif ($table === 'ingredients') {
+                $item['note'] = ingredient_amount((float) $r['stock_on_hand'], $r['unit']) . ' left when archived';
             } elseif ($table === 'stations') {
                 $item['note'] = $r['short_name'] . ($r['description'] ? ' · ' . $r['description'] : '');
             }
@@ -1121,7 +1350,7 @@ function archived_items(?array $me = null): array
         usort($g, fn ($a, $b) => strcmp($b['archived_at'], $a['archived_at']));
     }
     unset($g);
-    $order = ['Menu', 'Schedule', 'Accounts', 'Home page'];
+    $order = ['Menu', 'Inventory', 'Schedule', 'Accounts', 'Home page'];
     uksort($groups, fn ($a, $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
     return $groups;
 }
@@ -1297,8 +1526,23 @@ function save_addon_group(array $in): array
         if (!is_numeric($price) || (float) $price < 0 || (float) $price > 99999) {
             fail('Enter a price from 0 for ' . $on . '.');
         }
+        // the ingredient this choice uses up (optional), e.g. Oat milk: 200 ml of oat milk
+        $ingId = (int) ($o['ingredient_id'] ?? 0) ?: null;
+        $ingQty = null;
+        if ($ingId) {
+            $ing = ingredients_live()[$ingId] ?? null;
+            if (!$ing) {
+                fail('The ingredient picked for ' . $on . ' was not found. Pick another.');
+            }
+            $ingQty = $o['ingredient_quantity'] ?? '';
+            if (!is_numeric($ingQty) || (float) $ingQty <= 0 || (float) $ingQty > 100000) {
+                fail('Enter how much ' . $ing['ingredient_name'] . ' (' . $ing['unit'] . ') one ' . $on . ' uses.');
+            }
+            $ingQty = round((float) $ingQty, 2);
+        }
         $opts[] = ['addon_id' => (int) ($o['addon_id'] ?? 0), 'addon_name' => $on, 'price' => round((float) $price, 2),
-            'is_available' => !isset($o['is_available']) || ($o['is_available'] && $o['is_available'] !== '0') ? 1 : 0, 'sort_order' => count($opts) + 1];
+            'is_available' => !isset($o['is_available']) || ($o['is_available'] && $o['is_available'] !== '0') ? 1 : 0, 'sort_order' => count($opts) + 1,
+            'ingredient_id' => $ingId, 'ingredient_quantity' => $ingQty];
     }
     if (count($opts) < 1) {
         fail('Add at least one choice to the group.');
@@ -1338,7 +1582,8 @@ function save_addon_group(array $in): array
         $kept = [];
         foreach ($opts as $o) {
             $aid = $o['addon_id'];
-            $vals = ['addon_name' => $o['addon_name'], 'price' => $o['price'], 'is_available' => $o['is_available'], 'sort_order' => $o['sort_order']];
+            $vals = ['addon_name' => $o['addon_name'], 'price' => $o['price'], 'is_available' => $o['is_available'], 'sort_order' => $o['sort_order'],
+                'ingredient_id' => $o['ingredient_id'], 'ingredient_quantity' => $o['ingredient_quantity']];
             if ($aid && isset($current[$aid])) {
                 $kept[$aid] = true;
                 [$ov, $nv] = diff_rows($current[$aid], $vals, ['sort_order']);
@@ -1402,7 +1647,35 @@ function save_product(array $in): array
     ];
     $sizes = array_values(array_filter((array) ($in['sizes'] ?? []), fn ($s) => trim((string) ($s['size_name'] ?? '')) !== ''));
     $groupIds = array_values(array_unique(array_map('intval', (array) ($in['addon_group_ids'] ?? []))));
-    return Store::transaction(function (StoreTx $tx) use ($id, $fields, $sizes, $groupIds, $in) {
+    // recipe (made to order only): [{ingredient_id, quantity, size_name ('' = every size)}]
+    $recipe = [];
+    if ($mode === 'MADE_TO_ORDER' && array_key_exists('recipe', $in)) {
+        $sizeNames = array_map(fn ($s) => mb_strtolower(clean_text($s['size_name'], 30)), $sizes);
+        foreach ((array) $in['recipe'] as $r) {
+            $iid = (int) ($r['ingredient_id'] ?? 0);
+            if (!$iid) {
+                continue;
+            }
+            $ing = ingredients_live()[$iid] ?? null;
+            if (!$ing) {
+                fail('One of the recipe ingredients was not found. Pick it again.');
+            }
+            $sz = clean_text($r['size_name'] ?? '', 30);
+            if ($sz !== '' && !in_array(mb_strtolower($sz), $sizeNames, true)) {
+                fail("The recipe uses the size {$sz}, which the product no longer has. Pick Every size or another size.");
+            }
+            $q = $r['quantity'] ?? '';
+            if (!is_numeric($q) || (float) $q <= 0 || (float) $q > 100000) {
+                fail('Enter how much ' . $ing['ingredient_name'] . ' (' . $ing['unit'] . ') one serving uses' . ($sz !== '' ? " for {$sz}" : '') . '.');
+            }
+            $key = mb_strtolower($sz) . '|' . $iid;
+            if (isset($recipe[$key])) {
+                fail($ing['ingredient_name'] . ' is in the recipe twice' . ($sz !== '' ? " for {$sz}" : ' for every size') . '. Keep one line.');
+            }
+            $recipe[$key] = ['ingredient_id' => $iid, 'quantity' => round((float) $q, 2), 'size_name' => $sz];
+        }
+    }
+    return Store::transaction(function (StoreTx $tx) use ($id, $fields, $sizes, $groupIds, $in, $recipe) {
         if ($id) {
             $old = $tx->find('products', ['product_id' => $id]);
             if (!$old) {
@@ -1441,8 +1714,51 @@ function save_product(array $in): array
             }
             $tx->update('product_addon_groups', fn ($l) => (int) $l['product_id'] === $id && !in_array((int) $l['addon_group_id'], $groupIds, true) && !is_removed($l), ['archived_at' => now()]);
         }
+        if (array_key_exists('recipe', $in) || $fields['stock_mode'] === 'BATCHES') {
+            save_recipe_tx($tx, $id, $fields['stock_mode'] === 'MADE_TO_ORDER' ? array_values($recipe) : [], $fields['product_name']);
+        }
         return ['product_id' => $id];
     });
+}
+
+/**
+ * Make a product's recipe match $recipe ([{ingredient_id, quantity, size_name}]): unchanged lines stay, the rest are
+ * archived and new lines added (a recipe line is never edited in place). Logged once in the activity log.
+ */
+function save_recipe_tx(StoreTx $tx, int $productId, array $recipe, string $productName): void
+{
+    $sizes = [];
+    foreach ($tx->all('product_sizes') as $sz) {
+        if ((int) $sz['product_id'] === $productId && !is_removed($sz)) {
+            $sizes[mb_strtolower($sz['size_name'])] = (int) $sz['size_id'];
+        }
+    }
+    $want = [];
+    foreach ($recipe as $r) {
+        $sid = $r['size_name'] !== '' ? ($sizes[mb_strtolower($r['size_name'])] ?? null) : null;
+        $want[($sid ?? 0) . '|' . $r['ingredient_id'] . '|' . number_format($r['quantity'], 2, '.', '')] = ['size_id' => $sid] + $r;
+    }
+    $changed = false;
+    foreach ($tx->all('product_ingredients') as $l) {
+        if ((int) $l['product_id'] !== $productId || is_removed($l)) {
+            continue;
+        }
+        $key = ((int) $l['size_id']) . '|' . (int) $l['ingredient_id'] . '|' . number_format((float) $l['quantity'], 2, '.', '');
+        if (isset($want[$key])) {
+            unset($want[$key]);   // unchanged
+        } else {
+            $tx->update('product_ingredients', ['product_ingredient_id' => $l['product_ingredient_id']], ['archived_at' => now()]);
+            $changed = true;
+        }
+    }
+    foreach ($want as $r) {
+        $tx->insert('product_ingredients', ['product_id' => $productId, 'size_id' => $r['size_id'], 'ingredient_id' => $r['ingredient_id'],
+            'quantity' => $r['quantity'], 'archived_at' => null]);
+        $changed = true;
+    }
+    if ($changed) {
+        audit_tx($tx, 'UPDATE', 'Menu', 'products', $productId, $recipe ? "Changed the recipe of {$productName}" : "Removed the recipe of {$productName}");
+    }
 }
 
 function set_product_available(int $id, bool $on): string

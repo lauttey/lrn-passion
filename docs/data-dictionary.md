@@ -1,6 +1,6 @@
 # LRN Passion — data dictionary
 
-43 tables in 8 modules, 61 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
+46 tables in 8 modules, 68 relationships. Generated from `model.py`, the same source as the ERD, `schema.sql` and the mock data.
 
 Table names in SQL Server are `lrnpassion_<name>` (system name, then the data), for example `lrnpassion_products`. The app code uses the short names after the prefix.
 
@@ -10,8 +10,8 @@ Conventions: snake_case names, plural tables, `<singular>_id` keys, `DATETIME2(0
 
 - **Users & access** — [`lrnpassion_users`](#lrnpassion_users), [`lrnpassion_roles`](#lrnpassion_roles), [`lrnpassion_user_roles`](#lrnpassion_user_roles)
 - **Scholars & schedule** — [`lrnpassion_scholar_batches`](#lrnpassion_scholar_batches), [`lrnpassion_scholars`](#lrnpassion_scholars), [`lrnpassion_stations`](#lrnpassion_stations), [`lrnpassion_shifts`](#lrnpassion_shifts), [`lrnpassion_duty_assignments`](#lrnpassion_duty_assignments), [`lrnpassion_duty_assignment_stations`](#lrnpassion_duty_assignment_stations), [`lrnpassion_schedule_days`](#lrnpassion_schedule_days), [`lrnpassion_duty_grades`](#lrnpassion_duty_grades)
-- **Menu** — [`lrnpassion_categories`](#lrnpassion_categories), [`lrnpassion_products`](#lrnpassion_products), [`lrnpassion_product_sizes`](#lrnpassion_product_sizes), [`lrnpassion_addon_groups`](#lrnpassion_addon_groups), [`lrnpassion_addons`](#lrnpassion_addons), [`lrnpassion_product_addon_groups`](#lrnpassion_product_addon_groups), [`lrnpassion_customer_favorites`](#lrnpassion_customer_favorites)
-- **Inventory batches** — [`lrnpassion_inventory_batches`](#lrnpassion_inventory_batches), [`lrnpassion_inventory_movements`](#lrnpassion_inventory_movements)
+- **Menu** — [`lrnpassion_categories`](#lrnpassion_categories), [`lrnpassion_products`](#lrnpassion_products), [`lrnpassion_product_sizes`](#lrnpassion_product_sizes), [`lrnpassion_addon_groups`](#lrnpassion_addon_groups), [`lrnpassion_addons`](#lrnpassion_addons), [`lrnpassion_product_ingredients`](#lrnpassion_product_ingredients), [`lrnpassion_product_addon_groups`](#lrnpassion_product_addon_groups), [`lrnpassion_customer_favorites`](#lrnpassion_customer_favorites)
+- **Inventory batches** — [`lrnpassion_ingredients`](#lrnpassion_ingredients), [`lrnpassion_inventory_batches`](#lrnpassion_inventory_batches), [`lrnpassion_inventory_movements`](#lrnpassion_inventory_movements), [`lrnpassion_ingredient_movements`](#lrnpassion_ingredient_movements)
 - **Orders, payments & chat** — [`lrnpassion_order_statuses`](#lrnpassion_order_statuses), [`lrnpassion_orders`](#lrnpassion_orders), [`lrnpassion_order_items`](#lrnpassion_order_items), [`lrnpassion_order_item_addons`](#lrnpassion_order_item_addons), [`lrnpassion_order_status_history`](#lrnpassion_order_status_history), [`lrnpassion_payments`](#lrnpassion_payments), [`lrnpassion_paymongo_webhook_events`](#lrnpassion_paymongo_webhook_events), [`lrnpassion_order_ratings`](#lrnpassion_order_ratings), [`lrnpassion_order_messages`](#lrnpassion_order_messages), [`lrnpassion_order_message_reads`](#lrnpassion_order_message_reads)
 - **Delivery & compound map** — [`lrnpassion_lrn_buildings`](#lrnpassion_lrn_buildings), [`lrnpassion_lrn_rooms`](#lrnpassion_lrn_rooms), [`lrnpassion_order_deliveries`](#lrnpassion_order_deliveries)
 - **Home page builder** — [`lrnpassion_site_sections`](#lrnpassion_site_sections), [`lrnpassion_carousel_slides`](#lrnpassion_carousel_slides), [`lrnpassion_carousel_slide_buttons`](#lrnpassion_carousel_slide_buttons), [`lrnpassion_featured_items`](#lrnpassion_featured_items), [`lrnpassion_site_events`](#lrnpassion_site_events), [`lrnpassion_gallery_photos`](#lrnpassion_gallery_photos)
@@ -297,9 +297,27 @@ Demo rows: 14
 | `addon_group_id` | INT | no | FK → lrnpassion_addon_groups.addon_group_id |  | Group |
 | `addon_name` | NVARCHAR(60) | no |  |  | e.g. Oat milk, Extra shot |
 | `price` | DECIMAL(10,2) | no |  | DEFAULT 0 | Added per item |
+| `ingredient_id` | INT | yes | FK → lrnpassion_ingredients.ingredient_id |  | Ingredient this choice uses up, e.g. Extra shot uses espresso beans (NULL = none) |
+| `ingredient_quantity` | DECIMAL(10,2) | yes |  |  | How much of it one item with this choice uses |
 | `is_available` | BIT | no |  | DEFAULT 1 | 1 = can be chosen today |
 | `sort_order` | INT | no |  | DEFAULT 0 | Order shown |
 | `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+
+### lrnpassion_product_ingredients
+
+Recipes: how much of each key ingredient one serving of a made-to-order item uses, for every size (size_id NULL) or for one size only (a 16 oz cup). An item's servings left = the smallest stock ÷ amount.  
+Demo rows: 34
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `product_ingredient_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `product_id` | INT | no | FK → lrnpassion_products.product_id |  | Made-to-order product |
+| `size_id` | INT | yes | FK → lrnpassion_product_sizes.size_id |  | Only for this size (NULL = every size) |
+| `ingredient_id` | INT | no | FK → lrnpassion_ingredients.ingredient_id |  | Ingredient used |
+| `quantity` | DECIMAL(10,2) | no |  |  | Amount one serving uses, in the ingredient's unit |
+| `archived_at` | DATETIME2(0) | yes |  |  | When the row was archived (NULL = in use). Nothing is ever deleted; archiving hides it |
+
+- Check: `quantity > 0`
 
 ### lrnpassion_product_addon_groups
 
@@ -332,10 +350,30 @@ Demo rows: 3
 
 ## Inventory batches
 
+### lrnpassion_ingredients
+
+Key ingredients of made-to-order items (drinks): beans, milk, cups, syrups. Staff restock, count and write them off on Inventory; every order uses them up by its recipe. A made-to-order item with a recipe sells out when one of its ingredients runs out.  
+Demo rows: 15
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `ingredient_id` | INT | no | PK | IDENTITY(1,1) | Primary key |
+| `ingredient_name` | NVARCHAR(60) | no | UQ (rows in use) |  | e.g. Espresso beans, Fresh milk, 12 oz cups |
+| `unit` | NVARCHAR(5) | no |  | IN (g, ml, pcs) | How it is counted: grams, millilitres or pieces |
+| `stock_on_hand` | DECIMAL(12,2) | no |  | DEFAULT 0 | How much is left now |
+| `low_stock_level` | DECIMAL(12,2) | yes |  |  | Warn staff when the stock drops under this (NULL = no warning) |
+| `sort_order` | INT | no |  | DEFAULT 0 | Order shown |
+| `created_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When the row was created |
+| `updated_at` | DATETIME2(0) | yes |  |  | When the row was last changed |
+| `archived_at` | DATETIME2(0) | yes |  |  | When an admin archived it (NULL = not archived). Archived rows are hidden and can be restored from Manage → Archive |
+| `deleted_at` | DATETIME2(0) | yes |  |  | When it was deleted (NULL = not deleted). Deleted rows are hidden for good; the row stays as a record |
+
+- Check: `stock_on_hand >= 0`
+
 ### lrnpassion_inventory_batches
 
 A batch of one product with its own made and expiry dates. FROZEN batches wait in the freezer; baking some creates a READY batch linked to it. Ready stock = available, only frozen = takes longer, none = unavailable.  
-Demo rows: 1019
+Demo rows: 1020
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
@@ -361,7 +399,7 @@ Demo rows: 1019
 ### lrnpassion_inventory_movements
 
 Every change to a batch: produced, baked out of the freezer, baked into a ready batch, sold, returned from a cancelled order, wasted, expired or adjusted.  
-Demo rows: 3237
+Demo rows: 3238
 
 | Column | Type | Null | Key | Default / rule | Description |
 |---|---|---|---|---|---|
@@ -370,6 +408,25 @@ Demo rows: 3237
 | `movement_type` | NVARCHAR(12) | no |  | IN (PRODUCED, BAKED_OUT, BAKED_IN, SOLD, RETURNED, WASTED, EXPIRED, ADJUSTED) | Why the quantity changed |
 | `quantity_change` | INT | no |  |  | Pieces added (+) or taken (−) |
 | `order_item_id` | INT | yes | FK → lrnpassion_order_items.order_item_id |  | Order line that sold or returned the pieces |
+| `performed_by` | INT | yes | FK → lrnpassion_users.user_id |  | Who did it (NULL = the system) |
+| `remarks` | NVARCHAR(255) | yes |  |  | Reason or notes |
+| `moved_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it happened |
+
+- Check: `quantity_change <> 0`
+
+### lrnpassion_ingredient_movements
+
+Every change to an ingredient's stock: restocked, used by an order, returned from a cancelled order, wasted or a count corrected. stock_after keeps the running balance.  
+Demo rows: 15
+
+| Column | Type | Null | Key | Default / rule | Description |
+|---|---|---|---|---|---|
+| `ingredient_movement_id` | BIGINT | no | PK | IDENTITY(1,1) | Primary key |
+| `ingredient_id` | INT | no | FK → lrnpassion_ingredients.ingredient_id |  | Ingredient changed |
+| `movement_type` | NVARCHAR(10) | no |  | IN (RESTOCK, USED, RETURNED, WASTED, ADJUSTED) | Why the stock changed |
+| `quantity_change` | DECIMAL(12,2) | no |  |  | Amount added (+) or taken (−), in the ingredient's unit |
+| `stock_after` | DECIMAL(12,2) | no |  |  | Stock left after this change |
+| `order_item_id` | INT | yes | FK → lrnpassion_order_items.order_item_id |  | Order line that used or returned it |
 | `performed_by` | INT | yes | FK → lrnpassion_users.user_id |  | Who did it (NULL = the system) |
 | `remarks` | NVARCHAR(255) | yes |  |  | Reason or notes |
 | `moved_at` | DATETIME2(0) | no |  | DEFAULT SYSDATETIME() | When it happened |
@@ -835,6 +892,10 @@ Demo rows: 2
 | lrnpassion_categories | lrnpassion_products.`category_id` | zero or many products | exactly one categories |
 | lrnpassion_products | lrnpassion_product_sizes.`product_id` | zero or many product_sizes | exactly one products |
 | lrnpassion_addon_groups | lrnpassion_addons.`addon_group_id` | one or many addons | exactly one addon_groups |
+| lrnpassion_ingredients | lrnpassion_addons.`ingredient_id` | zero or many addons | zero or one ingredients |
+| lrnpassion_products | lrnpassion_product_ingredients.`product_id` | zero or many product_ingredients | exactly one products |
+| lrnpassion_product_sizes | lrnpassion_product_ingredients.`size_id` | zero or many product_ingredients | zero or one product_sizes |
+| lrnpassion_ingredients | lrnpassion_product_ingredients.`ingredient_id` | zero or many product_ingredients | exactly one ingredients |
 | lrnpassion_products | lrnpassion_product_addon_groups.`product_id` | zero or many product_addon_groups | exactly one products |
 | lrnpassion_addon_groups | lrnpassion_product_addon_groups.`addon_group_id` | zero or many product_addon_groups | exactly one addon_groups |
 | lrnpassion_users | lrnpassion_customer_favorites.`user_id` | zero or many customer_favorites | exactly one users |
@@ -854,6 +915,9 @@ Demo rows: 2
 | lrnpassion_product_sizes | lrnpassion_order_items.`size_id` | zero or many order_items | zero or one product_sizes |
 | lrnpassion_order_items | lrnpassion_order_item_addons.`order_item_id` | zero or many order_item_addons | exactly one order_items |
 | lrnpassion_addons | lrnpassion_order_item_addons.`addon_id` | zero or many order_item_addons | exactly one addons |
+| lrnpassion_ingredients | lrnpassion_ingredient_movements.`ingredient_id` | one or many ingredient_movements | exactly one ingredients |
+| lrnpassion_order_items | lrnpassion_ingredient_movements.`order_item_id` | zero or many ingredient_movements | zero or one order_items |
+| lrnpassion_users | lrnpassion_ingredient_movements.`performed_by` | zero or many ingredient_movements | zero or one users |
 | lrnpassion_orders | lrnpassion_order_status_history.`order_id` | one or many order_status_history | exactly one orders |
 | lrnpassion_order_statuses | lrnpassion_order_status_history.`status_id` | zero or many order_status_history | exactly one order_statuses |
 | lrnpassion_users | lrnpassion_order_status_history.`changed_by` | zero or many order_status_history | zero or one users |
