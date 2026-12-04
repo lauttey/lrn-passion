@@ -53,22 +53,77 @@
   // ---------- ingredients (recipes of made-to-order items, and what an add-on choice uses) ----------
   const INGS = P.ingredients || [];
   const ingUnit = (id) => (INGS.find((i) => i.id === Number(id)) || {}).unit || "";
-  const ingOptions = (sel, none) => "<option value=''>" + none + "</option>" + INGS.map((i) => "<option value='" + i.id + "'" + (Number(sel) === i.id ? " selected" : "") + ">" + App.esc(i.name) + " (" + i.unit + ")</option>").join("");
-  // a unit tag that follows the ingredient picked in the same row
-  document.addEventListener("change", (e) => {
+  const NEW_ING = "__new";
+  const ingOptions = (sel, none) => "<option value=''>" + none + "</option>" + INGS.map((i) => "<option value='" + i.id + "'" + (Number(sel) === i.id ? " selected" : "") + ">" + App.esc(i.name) + " (" + i.unit + ")</option>").join("") +
+    "<option value='" + NEW_ING + "'>+ New ingredient…</option>";
+  const showUnit = (s) => { const tag = s.parentElement.querySelector("[data-ing-unit]"); if (tag) tag.textContent = ingUnit(s.value); };
+
+  // Make a new ingredient right here: it is added to Inventory → Ingredients and to every ingredient list on this page.
+  // Resolves with the new ingredient {id, name, unit}, or null when cancelled.
+  const ING_UNITS = { g: "grams (g)", ml: "millilitres (ml)", pcs: "pieces (pcs)" };
+  const newIngredient = (name) => new Promise((resolve) => {
+    let made = null;
+    const amount = (n, label, help) => "<div class='field'><label for='ni-" + n + "'>" + label + "</label><span class='ing-amount'><input class='input' id='ni-" + n + "' name='" + n
+      + "' type='number' min='0' step='0.01' inputmode='decimal'><span class='unit-tag' data-ni-unit>ml</span></span><span class='help'>" + help + "</span></div>";
+    const dlg = App.dialog({
+      title: "New ingredient",
+      body: "<div class='field'><label for='ni-name'>Name</label><input class='input' id='ni-name' name='ingredient_name' maxlength='60' required value='" + App.esc(name || "")
+        + "' placeholder='e.g. Fresh milk, Espresso beans, 12 oz cups'></div>"
+        + "<div class='field' style='margin-top:12px'><span class='label'>Counted in</span><div class='segmented' role='radiogroup' aria-label='Unit'>"
+        + Object.keys(ING_UNITS).map((u) => "<label><input type='radio' name='unit' value='" + u + "'" + (u === "ml" ? " checked" : "") + "><span>" + ING_UNITS[u] + "</span></label>").join("")
+        + "</div><span class='help'>Recipes and stock use this unit. It can't be changed later.</span></div>"
+        + "<div class='form-grid' style='margin-top:12px'>" + amount("stock_on_hand", "In stock now", "Optional. Logged as a restock on Inventory.")
+        + amount("low_stock_level", "Warn when below", "Optional. Shown as Low on Inventory.") + "</div>"
+        + "<p class='help' style='margin-top:10px'>It is added to Inventory → Ingredients, where staff restock and count it.</p><p class='form-error'></p>",
+      actions: ["<button type='button' class='btn' data-x>Cancel</button>", "<button type='submit' class='btn btn-primary'>Add ingredient</button>"],
+      autofocus: true,
+    });
+    const f = dlg.form;
+    dlg.dialog.addEventListener("close", () => resolve(made));   // added or cancelled, the caller hears back once
+    dlg.foot.querySelector("[data-x]").onclick = dlg.close;
+    f.querySelectorAll("[name=unit]").forEach((r) => r.addEventListener("change", () => f.querySelectorAll("[data-ni-unit]").forEach((t) => { t.textContent = r.value; })));
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const d = App.formData(f);
+      App.busy(f.querySelector("[type=submit]"), async () => {
+        try {
+          const r = await App.api("api/inventory.php", Object.assign({ action: "ingredient_save", ingredient_id: 0 }, d));
+          made = { id: Number(r.ingredient_id), name: d.ingredient_name.trim(), unit: d.unit };
+          INGS.push(made);
+          INGS.sort((a, b) => a.name.localeCompare(b.name));
+          // every open ingredient list gets it, keeping what each one has picked
+          document.querySelectorAll("[data-ing-pick]").forEach((s) => {
+            const v = s.value === NEW_ING ? (s.dataset.was || "") : s.value;
+            s.innerHTML = ingOptions(v, s.querySelector("option").textContent);
+            s.value = v;
+          });
+          App.toast("Added " + made.name + " to Inventory → Ingredients.");
+          dlg.close();
+        } catch (ex) { dlg.body.querySelector(".form-error").textContent = ex.message; }
+      });
+    };
+  });
+
+  // a unit tag that follows the ingredient picked in the same row; "+ New ingredient…" opens the dialog above
+  document.addEventListener("focusin", (e) => { const s = e.target.closest("[data-ing-pick]"); if (s && s.value !== NEW_ING) s.dataset.was = s.value; });
+  document.addEventListener("change", async (e) => {
     const s = e.target.closest("[data-ing-pick]");
     if (!s) return;
-    const tag = s.parentElement.querySelector("[data-ing-unit]");
-    if (tag) tag.textContent = ingUnit(s.value);
+    if (s.value !== NEW_ING) { s.dataset.was = s.value; showUnit(s); return; }
+    s.value = s.dataset.was || "";
+    const made = await newIngredient();
+    if (made && s.isConnected) { s.value = String(made.id); s.dataset.was = s.value; }
+    showUnit(s);
+    s.focus();
   });
 
   const choiceRow = (c) => "<div class='choice-row' data-choice='" + (c ? c.id : 0) + "'><input class='input' data-c-name maxlength='60' placeholder='e.g. Oat milk' value='" + App.esc(c ? c.name : "") + "' aria-label='Choice name'>" +
     "<input class='input' data-c-price type='number' min='0' step='0.01' inputmode='decimal' placeholder='+ ₱0' value='" + (c && c.price ? c.price : "") + "' aria-label='Price added'>" +
     "<label class='switch' title='Can be chosen today'><input type='checkbox' data-c-on" + (!c || c.available ? " checked" : "") + "><span class='track'></span><span class='sr-only'>Available today</span></label>" +
     "<button type='button' class='icon-btn is-delete' data-c-x title='Delete this choice' aria-label='Delete this choice'>" + App.icon("trash") + "</button>" +
-    (INGS.length ? "<div class='choice-ing'><span class='small muted'>Uses</span><select class='select input-sm' data-c-ing data-ing-pick aria-label='Ingredient this choice uses'>" + ingOptions(c && c.ingredient_id, "No ingredient") + "</select>" +
+    ("<div class='choice-ing'><span class='small muted'>Uses</span><select class='select input-sm' data-c-ing data-ing-pick aria-label='Ingredient this choice uses'>" + ingOptions(c && c.ingredient_id, "No ingredient") + "</select>" +
       "<input class='input input-sm' data-c-ingq type='number' min='0' step='0.01' inputmode='decimal' placeholder='Amount' value='" + (c && c.ingredient_quantity ? c.ingredient_quantity : "") + "' aria-label='Amount one item with this choice uses'>" +
-      "<span class='unit-tag' data-ing-unit>" + App.esc(ingUnit(c && c.ingredient_id)) + "</span></div>" : "") + "</div>";
+      "<span class='unit-tag' data-ing-unit>" + App.esc(ingUnit(c && c.ingredient_id)) + "</span></div>") + "</div>";
 
   // create (g = null) or edit a group with its choices; onSaved(groupId) after saving
   function groupDialog(g, onSaved) {
@@ -83,7 +138,7 @@
         "<label><input type='radio' name='selection_type' value='MULTIPLE'" + (g.type === "MULTIPLE" ? " checked" : "") + "><span>Pick several</span></label></div></div>" +
         "<div class='field' data-max-field><label for='ag-max'>Most choices <span class='faint'>(empty = no limit)</span></label><input class='input' id='ag-max' name='max_selections' type='number' min='1' step='1' value='" + (g.max || "") + "'></div></div>" +
         "<label class='check' style='margin-top:12px'><input type='checkbox' name='is_required' data-single" + (g.required ? " checked" : "") + "><span>Customers must choose (required)</span></label>" +
-        "<h3 class='pe-h'>Choices <small>Name, price added to the item, whether it can be chosen today" + (INGS.length ? ", and the ingredient it uses up (e.g. Oat milk: 200 ml of oat milk)" : "") + "</small></h3>" +
+        "<h3 class='pe-h'>Choices <small>Name, price added to the item, whether it can be chosen today" + ", and the ingredient it uses up (e.g. Oat milk: 200 ml of oat milk)" + "</small></h3>" +
         "<div class='choice-rows' data-choices>" + (g.choices.length ? g.choices.map(choiceRow).join("") : choiceRow(null)) + "</div>" +
         "<button type='button' class='btn btn-sm btn-ghost' data-c-add>" + App.icon("plus") + "Add a choice</button>" +
         "<p class='form-error'></p>",
@@ -162,10 +217,10 @@
       "<div class='field'><label for='pe-low'>Low below</label><input class='input' id='pe-low' name='low_stock_level' type='number' min='0' value='" + val(p.low_stock_level) + "'></div>" +
       "<p class='help span-2' style='grid-column:1/-1'>For cooked food like rice meals, leave Days frozen and Bake minutes empty and set the life span to how long it stays good (e.g. 4 hours); log each cook on Inventory. Days frozen: leave empty if it is never frozen. Product life span: how many hours a baked batch can still be sold; it expires after that and can't be sold (24 if empty). Bake minutes: how much longer customers wait when only frozen stock is left. Low below: warn staff when ready pieces drop under this number.</p></div>" +
       "<div class='pe-recipe' data-recipe-box><h3 class='pe-h'>Recipe <small>Key ingredients one serving uses, for every size or one size. It sells out by itself when one runs out. Leave empty to not count it.</small></h3>" +
-      (INGS.length
-        ? "<div class='recipe-rows' data-recipe></div><button type='button' class='btn btn-sm btn-ghost' data-recipe-add>" + App.icon("plus") + "Add an ingredient</button>" +
-          (p.servings !== null && p.servings !== undefined ? "<p class='help'>" + (p.servings > 0 ? "Enough for " + p.servings + " more right now; " + App.esc((p.short || "").toLowerCase()) + " runs out first." : "Sold out right now: out of " + App.esc((p.short || "").toLowerCase()) + ".") + "</p>" : "")
-        : "<p class='muted small'>No ingredients yet. Add them on " + (P.inventoryUrl ? "<a href='" + App.esc(P.inventoryUrl) + "'>Inventory → Ingredients</a>" : "Inventory → Ingredients") + " first, then come back to give this item a recipe.</p>") +
+      "<div class='recipe-rows' data-recipe></div><div class='recipe-btns'><button type='button' class='btn btn-sm btn-ghost' data-recipe-add>" + App.icon("plus") + "Add an ingredient</button>" +
+      "<button type='button' class='btn btn-sm btn-ghost' data-recipe-new>" + App.icon("plus") + "New ingredient</button></div>" +
+      "<p class='help'>Not in the list? <strong>New ingredient</strong> makes one here and adds it to Inventory → Ingredients.</p>" +
+      (p.servings !== null && p.servings !== undefined ? "<p class='help'>" + (p.servings > 0 ? "Enough for " + p.servings + " more right now; " + App.esc((p.short || "").toLowerCase()) + " runs out first." : "Sold out right now: out of " + App.esc((p.short || "").toLowerCase()) + ".") + "</p>" : "") +
       "</div>" +
       "<p class='form-error'></p>";
     const dlg = App.dialog({ title: isNew ? "Add a product" : "Edit " + p.product_name, wide: true, body, autofocus: isNew,
@@ -254,6 +309,13 @@
     if (recipeBox) {
       recipeBox.innerHTML = (p.recipe || []).map(recipeRow).join("");
       f.querySelector("[data-recipe-add]").addEventListener("click", () => { recipeBox.insertAdjacentHTML("beforeend", recipeRow(null)); recipeBox.lastElementChild.querySelector("select").focus(); });
+      // make an ingredient and put it in a new recipe line straight away
+      f.querySelector("[data-recipe-new]").addEventListener("click", async () => {
+        const made = await newIngredient();
+        if (!made) return;
+        recipeBox.insertAdjacentHTML("beforeend", recipeRow({ ingredient_id: made.id, quantity: "", size_name: "" }));
+        recipeBox.lastElementChild.querySelector("[data-r-qty]").focus();
+      });
       recipeBox.addEventListener("click", (e) => { const x = e.target.closest("[data-r-x]"); if (x) x.closest(".recipe-row").remove(); });
       // renaming, adding or removing a size refreshes each row's size list (keeping what was picked)
       const refreshSizes = (from, to) => recipeBox.querySelectorAll("[data-r-size]").forEach((s) => {

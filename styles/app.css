@@ -831,6 +831,7 @@ button.grade-pill:hover .grade-edit-ico, button.grade-pill:focus-visible .grade-
 .choice-row .choice-ing .select { flex: 1 1 auto; min-width: 0; }
 .choice-row .choice-ing .input { width: 96px; }
 .recipe-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.recipe-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .recipe-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 34px; gap: 6px; align-items: center; }
 .recipe-row .ing-amount .input { min-width: 0; }
 @media (max-width: 640px) { .recipe-row { grid-template-columns: 1fr 1fr; } }
