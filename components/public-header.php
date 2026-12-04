@@ -12,7 +12,7 @@ $public_links ??= public_nav_links();
 ?>
 <header class="pubbar" data-pubbar>
     <div class="pubbar-inner">
-        <a class="brand" href="<?= e(url('')) ?>">
+        <a class="brand" href="<?= e(url('index.php')) ?>">
             <img class="brand-mark" src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="36" height="36">
             <span class="brand-text"><span class="brand-name">Passion</span><span class="brand-sub">La Rose Noire Foundation</span></span>
         </a>

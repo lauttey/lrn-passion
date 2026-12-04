@@ -252,5 +252,5 @@ function landing_url(array $user, ?string $next = null): string
     if (in_array('ADMIN', $codes, true)) {
         return page_url('admin.users');
     }
-    return url('');
+    return url('index.php');
 }

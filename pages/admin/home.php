@@ -78,7 +78,7 @@ $labels = ['IMAGE' => 'Photo', 'VIDEO' => 'Video', 'PRODUCT' => 'Product'];
 $active = 'admin.home';
 $page_title = 'Manage Home Page';
 $page_subtitle = count($live) . ' sections · changes show on the live page right away';
-$page_actions = '<a class="btn" href="' . e(url('')) . '" target="_blank" rel="noopener">' . icon('external') . '<span class="btn-label">Open the home page</span></a>';
+$page_actions = '<a class="btn" href="' . e(url('index.php')) . '" target="_blank" rel="noopener">' . icon('external') . '<span class="btn-label">Open the home page</span></a>';
 $page_js = ['scripts/pages/home-builder.js'];
 $page_data = [
     'types' => array_map(fn ($d) => ['label' => $d['label'], 'icon' => $d['icon'], 'desc' => $d['description'],
@@ -271,7 +271,7 @@ require ROOT_PATH . '/components/app-start.php';
             <span class="grow small muted" data-pv-note>Live preview</span>
             <button type="button" class="icon-btn" data-pv-reload title="Reload the preview"><?= icon('refresh') ?></button>
         </div>
-        <div class="preview-stage"><iframe src="<?= e(url('?preview=1')) ?>" title="Home page preview" data-preview loading="lazy"></iframe></div>
+        <div class="preview-stage"><iframe src="<?= e(url('index.php?preview=1')) ?>" title="Home page preview" data-preview loading="lazy"></iframe></div>
     </div>
 </div>
 <datalist id="link-targets">

@@ -215,3 +215,5 @@ Everything works on desktop, tablet and phone widths.
 ## Deploying
 
 Upload the folder to the web root except `data/runtime/` and `tools/out/`. The web server must be able to write to `data/runtime/` (demo data) and `uploads/`. When you update the code on the server, keep its `uploads/` folder: it holds what people uploaded there. The `.htaccess` files block browser access to `data/`, `connection/`, `includes/`, `components/`, `database/` and `tools/`.
+
+**Apache (XAMPP) reads the `.htaccess` files; IIS reads `web.config`.** The staging server (10.2.0.167) runs IIS, so `web.config` does the same three jobs there: it opens `index.php` for the folder (so the site's address is `http://10.2.0.167/lrn-passion/`), hides those folders (and `.git`) from the browser, and refuses scripts in `uploads/`. It uses only built-in IIS settings, no URL Rewrite module. Keep both files: each server ignores the other's.

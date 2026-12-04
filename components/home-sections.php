@@ -9,7 +9,7 @@ const SECTION_ANCHORS = ['CAROUSEL' => 'top', 'FEATURED' => 'featured', 'MENU' =
 
 /**
  * The header's section links, in the order the home page shows them (Manage Home Page): the same on every public
- * page. On the home page they jump within the page (#menu); elsewhere they lead back to it (lrn-passion/#menu).
+ * page. On the home page they jump within the page (#menu); elsewhere they lead back to it (index.php#menu).
  * @return array<int, array{0: string, 1: string}>
  */
 function public_nav_links(bool $onHome = false): array
@@ -19,7 +19,7 @@ function public_nav_links(bool $onHome = false): array
     foreach (site_sections() as $s) {
         if ((int) $s['is_visible'] && isset($labels[$s['section_type']])) {
             $anchor = '#' . SECTION_ANCHORS[$s['section_type']];
-            $links[] = [$labels[$s['section_type']], $onHome ? $anchor : url($anchor)];
+            $links[] = [$labels[$s['section_type']], $onHome ? $anchor : url('index.php' . $anchor)];
         }
     }
     return $links;
@@ -549,7 +549,7 @@ function open_status_pill(): string
     } else {
         $text = 'Closed' . ($h['next_open_text'] ? ' · opens ' . $h['next_open_text'] : '');
     }
-    return '<a class="open-pill' . ($h['is_open'] ? ' is-open' : '') . '" href="' . e(url('#' . (site_section_visible('CALENDAR') ? 'calendar' : 'visit'))) . '"'
+    return '<a class="open-pill' . ($h['is_open'] ? ' is-open' : '') . '" href="' . e(url('index.php#' . (site_section_visible('CALENDAR') ? 'calendar' : 'visit'))) . '"'
         . ' title="' . e('Usually ' . $h['text'] . ($h['today_note'] ? '. Today: ' . $h['today_note'] : '')) . '"><i aria-hidden="true"></i>' . e($text) . '</a>';
 }
 

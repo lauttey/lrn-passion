@@ -1,13 +1,3 @@
 # Apache (XAMPP) settings for LRN Passion
 Options -Indexes
 DirectoryIndex index.php
-
-# Show the home page at the folder's address (http://10.2.0.167/lrn-passion/) instead of .../index.php:
-# an old link or bookmark to index.php is sent to the short address. Only plain visits (no ?preview=1 and the like).
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-    RewriteCond %{REQUEST_METHOD} =GET
-    RewriteCond %{QUERY_STRING} ^$
-    RewriteCond %{THE_REQUEST} \s(/\S*/)index\.php\s
-    RewriteRule ^index\.php$ %1 [R=302,L]
-</IfModule>

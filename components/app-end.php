@@ -9,7 +9,7 @@ $codes = user_role_codes((int) $me['user_id']);
     <nav class="sidenav" id="sidenav" aria-label="Main">
         <div class="sidenav-head">
             <button type="button" class="sidenav-burger" data-nav-collapse aria-label="Shrink or expand the menu" title="Shrink or expand the menu"><?= icon('menu') ?></button>
-            <a class="sidenav-brand" href="<?= e(url('')) ?>" title="Passion home page">
+            <a class="sidenav-brand" href="<?= e(url('index.php')) ?>" title="Passion home page">
                 <img src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="30" height="30">
                 <span class="sidenav-label"><span class="sidenav-name">Passion</span><span class="sidenav-sub">La Rose Noire Foundation</span></span>
             </a>
