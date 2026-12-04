@@ -2,7 +2,7 @@
 /**
  * Passion wordmark. $brand_dark = true for use on the black-rose sidebar.
  */
-$brand_href = $brand_href ?? url('index.php');
+$brand_href = $brand_href ?? url('');
 ?>
 <a class="brand<?= !empty($brand_dark) ? ' brand-dark' : '' ?>" href="<?= e($brand_href) ?>">
     <img class="brand-mark" src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="34" height="34">

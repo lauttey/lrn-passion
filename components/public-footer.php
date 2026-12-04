@@ -5,7 +5,7 @@ $__hours = cafe_hours();
 <footer class="pubfoot">
     <div class="pubfoot-inner">
         <div class="pubfoot-brand">
-            <a class="brand brand-dark" href="<?= e(url('index.php')) ?>">
+            <a class="brand brand-dark" href="<?= e(url('')) ?>">
                 <img class="brand-mark" src="<?= e(url('assets/images/logo-mark.svg')) ?>" alt="" width="40" height="40">
                 <span class="brand-text"><span class="brand-name"><?= e(setting('cafe_name', 'La Rose Noire Passion')) ?></span></span>
             </a>
