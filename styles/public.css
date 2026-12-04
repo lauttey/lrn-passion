@@ -377,6 +377,12 @@ body.pub { background: var(--petal); }
 
 /* ---------- Calendar section ---------- */
 .hs-calendar { background: #fff; }
+/* the calendar section is centered: heading, usual hours, the month and its legend */
+.hs-calendar .hs-head { align-items: center; text-align: center; }
+.hs-calendar .cal-usual { justify-content: center; }
+.hs-calendar .cal, .hs-calendar .cal-list { margin-inline: auto; }
+.hs-calendar .cal-legend { justify-content: center; }
+.hs-calendar .cal-none { text-align: center; }
 .cal-usual { display: flex; align-items: center; gap: 8px; color: var(--ink-2); margin: -8px 0 20px; }
 .cal-usual svg { width: 18px; height: 18px; color: var(--rose-deep); }
 .cal { max-width: 880px; }
