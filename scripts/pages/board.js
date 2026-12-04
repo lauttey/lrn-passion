@@ -230,9 +230,11 @@
     busy = true;
     const run = async () => {
       try {
-        await App.api("api/queue.php", { action: "advance", order_id: id, runner_id: runner });
-        const who = runner ? (P.runners.find((r) => r.id === runner) || {}).name : null;
-        App.toast(src.dataset.number + ": " + step.toLowerCase() + (who ? " with " + who.split(" ")[0] : "") + ".");
+        const r = await App.api("api/queue.php", { action: "advance", order_id: id, runner_id: runner });
+        const who = runner ? (P.runners.find((x) => x.id === runner) || {}).name : null;
+        const mail = (r && r.receipt_email) || {};
+        App.toast(src.dataset.number + ": " + step.toLowerCase() + (who ? " with " + who.split(" ")[0] : "") + "." + (mail.sent ? " Receipt e-mailed to " + mail.to + "." : ""));
+        if (mail.failed) App.toast("The receipt e-mail to " + mail.to + " didn't go through. The order is still complete. " + mail.why, "error");
       } catch (e) { App.fail(e); }
       await refreshBoard(true);
       if (Pop.id() === id) Pop.refresh();

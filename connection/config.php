@@ -49,6 +49,15 @@ $ASSISTANT_CONFIG = [
     'backup_models' => ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'],
 ];
 
+// E-mail (receipts when an order is completed), sent through the café's Gmail account with a Google app password:
+// turn on 2-Step Verification for that Google account, then create one at myaccount.google.com/apppasswords.
+// Leave these empty here; put them in config_staging.php. While they are empty no e-mail is sent.
+$MAIL_CONFIG = [
+    'gmail_address' => '',
+    'app_password'  => '',
+    'from_name'     => '',        // empty: the café name from Settings
+];
+
 // Local settings: config_staging.php (an empty one is skipped; the old name, config.local.php, still works on its own)
 if (is_file(__DIR__ . '/config_staging.php') && filesize(__DIR__ . '/config_staging.php') > 0) {
     require __DIR__ . '/config_staging.php';

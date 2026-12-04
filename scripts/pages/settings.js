@@ -43,6 +43,16 @@
     });
   }
 
+  // Gmail: send a test e-mail
+  const testMail = form.querySelector("[data-test-mail]");
+  if (testMail) {
+    testMail.addEventListener("click", () => App.busy(testMail, async () => {
+      try {
+        const r = await App.api("api/settings.php", { action: "test_email", to: form.querySelector("[data-test-mail-to]").value.trim() });
+        App.toast("Test e-mail sent to " + r.to + ". Check the inbox (and the spam folder).");
+      } catch (e) { App.fail(e); }
+    }));
+  }
   const reset = form.querySelector("[data-reset-demo]");
   if (reset) reset.addEventListener("click", async () => {
     if (!(await App.confirm({ title: "Reset the demo data?", text: "Orders, stock, schedule, users and home page changes made in the demo are replaced by the original demo data. You stay signed in if your account is in the demo data.", confirm: "Reset demo data", danger: true }))) return;

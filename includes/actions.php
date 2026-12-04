@@ -121,7 +121,11 @@ function role_id_of(string $code): int
 
 // ───────────────────────────── account ─────────────────────────────
 
-function signup_customer(array $in): array
+/**
+ * Check a sign-up form. Returns the cleaned details, with the password already hashed (so the plain password
+ * never sits in the session while the e-mail code is waiting).
+ */
+function signup_check(array $in): array
 {
     $first = clean_name($in['first_name'] ?? '', 'first name');
     $last = clean_name($in['last_name'] ?? '', 'last name');
@@ -140,11 +144,21 @@ function signup_customer(array $in): array
     if ($pw !== (string) ($in['password_confirm'] ?? '')) {
         fail('The two passwords don\'t match.');
     }
-    return Store::transaction(function (StoreTx $tx) use ($first, $last, $email, $phone, $pw) {
+    return ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone, 'password_hash' => password_hash($pw, PASSWORD_DEFAULT)];
+}
+
+/** Create the customer account from signup_check()'s details (after the e-mail code, when Gmail is set up). */
+function signup_create(array $d): array
+{
+    if (email_taken($d['email'])) {
+        fail('That e-mail already has an account. Sign in instead.');   // someone else finished first
+    }
+    ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone] = $d;
+    return Store::transaction(function (StoreTx $tx) use ($d, $first, $last, $email, $phone) {
         $u = $tx->insert('users', ['first_name' => $first, 'last_name' => $last, 'email' => $email, 'contact_number' => $phone,
-            'password_hash' => password_hash($pw, PASSWORD_DEFAULT), 'account_status' => 'ACTIVE', 'created_by' => null]);
+            'password_hash' => $d['password_hash'], 'account_status' => 'ACTIVE', 'created_by' => null]);
         $tx->insert('user_roles', ['user_id' => $u['user_id'], 'role_id' => role_id_of('CUSTOMER'), 'assigned_by' => null, 'assigned_at' => now()]);
-        audit_tx($tx, 'CREATE', 'Account', 'users', $u['user_id'], "{$first} {$last} signed up", null, ['email' => $email], (int) $u['user_id']);
+        audit_tx($tx, 'CREATE', 'Account', 'users', $u['user_id'], "{$first} {$last} signed up" . (!empty($d['verified']) ? ' (e-mail confirmed with a code)' : ''), null, ['email' => $email], (int) $u['user_id']);
         return $u;
     });
 }
@@ -650,7 +664,7 @@ function advance_order(array $staff, int $orderId, ?int $runnerId = null): array
     if ($runnerId && !in_array($runnerId, array_map(fn ($s) => (int) $s['user_id'], staff_members()), true)) {
         fail('Choose a staff member to take the delivery.');
     }
-    return Store::transaction(function (StoreTx $tx) use ($staff, $orderId, $runnerId) {
+    $result = Store::transaction(function (StoreTx $tx) use ($staff, $orderId, $runnerId) {
         $o = $tx->find('orders', ['order_id' => $orderId]);
         if (!$o) {
             fail('That order was not found.');
@@ -696,8 +710,20 @@ function advance_order(array $staff, int $orderId, ?int $runnerId = null): array
             notify_tx($tx, (int) $o['customer_id'], $orderId, $titles[$next][0], $titles[$next][1]);
         }
         audit_tx($tx, 'STATUS_CHANGE', 'Orders', 'orders', $orderId, "{$o['order_number']} moved to " . ($next === 'READY' ? ready_label($o['order_type']) : (statuses_by_id()[status_id($next)]['status_name'])));
-        return ['status' => $next];
+        return ['status' => $next, 'order_number' => $o['order_number']];
     });
+    if ($result['status'] === 'COMPLETED') {
+        // the final receipt goes to the customer's e-mail (after saving, so a slow or failed e-mail never undoes the step)
+        require_once ROOT_PATH . '/includes/mailer.php';
+        $mail = email_receipt($orderId);
+        $result['receipt_email'] = $mail;
+        if ($mail['sent'] || !empty($mail['failed'])) {
+            Store::transaction(fn (StoreTx $tx) => audit_tx($tx, 'UPDATE', 'Orders', 'orders', $orderId, $mail['sent']
+                ? "E-mailed the receipt of {$result['order_number']} to {$mail['to']}"
+                : "Could not e-mail the receipt of {$result['order_number']}: " . mb_substr($mail['why'], 0, 200)));
+        }
+    }
+    return $result;
 }
 
 /** Customers can cancel while the order is placed or waiting for payment; staff until it is out or ready. */
@@ -2614,7 +2640,7 @@ const EDITABLE_SETTINGS = [
     'cafe_name' => 100, 'cafe_tagline' => 200, 'cafe_address' => 255, 'cafe_building' => 10, 'cafe_phone' => 30, 'cafe_email' => 150, 'cafe_hours' => 60,
     'cafe_lat' => 20, 'cafe_lng' => 20, 'social_facebook' => 255, 'social_instagram' => 255,
     'delivery_fee_outside' => 10, 'delivery_fee_lrn' => 10, 'delivery_min_outside' => 10,
-    'delivery_outside_enabled' => 1, 'delivery_lrn_enabled' => 1, 'online_payment_enabled' => 1, 'cafe_open_days' => 20,
+    'delivery_outside_enabled' => 1, 'delivery_lrn_enabled' => 1, 'online_payment_enabled' => 1, 'email_receipts_enabled' => 1, 'cafe_open_days' => 20,
 ];
 
 /**

@@ -121,6 +121,8 @@ The system will move from XAMPP on a PC to a company **test server**. When that 
   - **Ingredients** tab: restock, count and write off key ingredients; supervisors add, edit and archive them
   - made-to-order items use up ingredients by their recipe (set on Manage Menu, per size or every size; add-on choices like Oat milk can use one too); cancelling returns them; an item sells out when an ingredient runs out
   - rice meals are batch items (cooked batches with a life span of a few hours)
+- **Receipt e-mails**: completing an order e-mails the customer the receipt with the PDF attached, through the café's Gmail (app password in `config_staging.php`, `includes/mailer.php`); switch and test button in Settings
+- **Sign-up e-mail check**: with Gmail set up, sign-up sends a 6-digit code to the e-mail and makes the account only after it is entered (`auth/signup.php`, `signup_*` in `includes/mailer.php`)
 - **Schedule**: a staff member's own duties, a **Today** view, and their own name opens their own grade summary (they never see other staff's grades).
 
 ### Supervisor (the "Supervise" section)

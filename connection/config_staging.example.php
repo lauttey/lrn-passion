@@ -21,3 +21,8 @@ $DB_CONFIG['password'] = 'your-lrnph_ojt-password';
 // AI assistant: Groq key from console.groq.com/keys (starts with gsk_)
 // $ASSISTANT_CONFIG['groq_api_key'] = 'gsk_...';
 // $ASSISTANT_CONFIG['model'] = 'llama-3.3-70b-versatile';   // optional: another Groq model
+
+// Receipt e-mails: the café's Gmail address and a Google app password (myaccount.google.com/apppasswords,
+// needs 2-Step Verification on that account). The 16 letters can be pasted with or without spaces.
+// $MAIL_CONFIG['gmail_address'] = 'yourcafe@gmail.com';
+// $MAIL_CONFIG['app_password'] = 'abcd efgh ijkl mnop';

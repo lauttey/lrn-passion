@@ -12,6 +12,18 @@ api_run(function (array $in) {
         Store::transaction(fn (StoreTx $tx) => audit_tx($tx, 'UPDATE', 'Settings', null, null, 'Reset the demo data'));
         return [];
     }
+    if (($in['action'] ?? '') === 'test_email') {
+        require_once ROOT_PATH . '/includes/mailer.php';
+        $to = clean_email((string) ($in['to'] ?? ''));
+        $cafe = setting('cafe_name', APP_NAME);
+        try {
+            send_mail($to, "Test e-mail from {$cafe}", '<p style="font-family:Arial,sans-serif">It works! Receipts will be sent from <strong>' . e(mail_from()) . '</strong> when orders are completed.</p>',
+                "It works! Receipts will be sent from " . mail_from() . " when orders are completed.");
+        } catch (RuntimeException $e) {
+            fail($e->getMessage());
+        }
+        return ['to' => $to];
+    }
     if (($in['action'] ?? '') === 'special_day') {
         return ['special' => save_special_day($me, $in)];
     }

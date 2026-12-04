@@ -31,55 +31,21 @@ function receipt_pdf(array $o, array $viewer, bool $staff = false): string
     return $pdf->output('Passion receipt ' . $o['order_number']);
 }
 
-/** Draws the receipt and returns the page height it needs. */
-function receipt_draw(Pdf $p, array $o, array $viewer, bool $staff): float
+/**
+ * What the receipt says, apart from the drawing: used by the PDF and by the receipt e-mail, so both always match.
+ * @return array{cancelled: bool, status: string, status_tone: string, title: string, rows: array, payment: array}
+ */
+function receipt_parts(array $o, bool $staff = false): array
 {
-    $ink = [0.141, 0.071, 0.098];
-    $ink2 = [0.365, 0.282, 0.318];
-    $muted = [0.545, 0.467, 0.502];
-    $rose = [0.690, 0.165, 0.373];
-    $green = [0.106, 0.502, 0.282];
-    $amber = [0.604, 0.416, 0.055];
-    $red = [0.769, 0.184, 0.247];
-    $rule = [0.886, 0.835, 0.851];
-    $M = 30;
-    $R = $p->w - $M;
-    $CW = $R - $M;
     $pay = $o['payment'];
     $d = $o['delivery'];
-
-    // ── header: rose mark, name, café details; status on the right
-    $logo = json_decode((string) file_get_contents(ROOT_PATH . '/assets/pdf/logo.json'), true);
-    $p->drawing($logo['ops'], $M, 30, 38 / $logo['size']);
-    $p->text($M + 48, 50, setting('cafe_name', 'Passion'), 'serif', 20, $ink);
-    $p->text($M + 48, 64, 'La Rose Noire Foundation', 'regular', 8.5, $muted);
-
     $cancelled = $o['status_code'] === 'CANCELLED';
-    [$stLabel, $stColor] = $cancelled ? ['CANCELLED', $red]
+    [$status, $tone] = $cancelled ? ['CANCELLED', 'bad']
         : match ($o['payment_status']) {
-            'PAID' => ['PAID', $green],
-            'REFUNDED' => ['REFUNDED', $muted],
-            default => ['NOT PAID YET', $amber],
+            'PAID' => ['PAID', 'ok'],
+            'REFUNDED' => ['REFUNDED', 'muted'],
+            default => ['NOT PAID YET', 'warn'],
         };
-    $sw = $p->width($stLabel, 'bold', 8) + 16;
-    $p->rect($R - $sw, 34, $sw, 18, null, 9, $stColor, 1);
-    $p->text($R - $sw / 2, 46.5, $stLabel, 'bold', 8, $stColor, 'center');
-
-    $y = 92;
-    foreach (array_filter([setting('cafe_address'), trim(setting('cafe_phone') . '  ·  ' . setting('cafe_email'), ' ·')]) as $line) {
-        $p->text($M, $y, $line, 'regular', 8.5, $ink2);
-        $y += 12;
-    }
-    $y += 10;
-
-    // ── title
-    $p->text($M, $y + 14, $cancelled ? 'Cancelled order' : ($o['payment_status'] === 'PAID' ? 'Receipt' : 'Order summary'), 'serif', 17, $ink);
-    $p->text($R, $y + 14, $o['order_number'], 'bold', 11, $rose, 'right');
-    $y += 30;
-    $p->line($M, $y, $R, $y, 0.8, $rule);
-    $y += 16;
-
-    // ── details: two columns of label / value
     $rows = [
         ['Placed', fmt_datetime_full($o['placed_at'])],
         ['Order', type_label($o['order_type']) . ' · ' . channel_label($o['order_channel'])],
@@ -106,6 +72,78 @@ function receipt_draw(Pdf $p, array $o, array $viewer, bool $staff): float
     if ($cancelled) {
         $rows[] = ['Cancelled', fmt_datetime_full($o['cancelled_at']) . ($o['cancel_reason'] ? ' · ' . $o['cancel_reason'] : '')];
     }
+    $box = [];
+    $box[] = ['Payment', method_label($pay)];
+    if ($pay && $pay['amount_tendered'] !== null) {
+        $box[] = ['Cash received', money($pay['amount_tendered'])];
+        $box[] = ['Change', money($pay['change_given'])];
+    }
+    if ($pay && $pay['paid_at']) {
+        $box[] = ['Paid on', fmt_datetime_full($pay['paid_at'])];
+    }
+    if ($pay && $pay['received_by']) {
+        $box[] = ['Received by', user_name((int) $pay['received_by'])];
+    }
+    if ($pay && $pay['paymongo_payment_id']) {
+        $box[] = ['Reference', $pay['paymongo_payment_id']];
+    }
+    if ($o['payment_status'] !== 'PAID' && !$cancelled && $o['payment_status'] !== 'REFUNDED') {
+        $box[] = ['To pay', $pay && $pay['payment_method'] === 'CASH'
+            ? ($o['order_type'] === 'DELIVERY' ? 'Cash to the runner on delivery' : 'Cash at the counter')
+            : 'Online payment not finished yet'];
+    }
+    return ['cancelled' => $cancelled, 'status' => $status, 'status_tone' => $tone,
+        'title' => $cancelled ? 'Cancelled order' : ($o['payment_status'] === 'PAID' ? 'Receipt' : 'Order summary'),
+        'rows' => $rows, 'payment' => $box];
+}
+
+/** Draws the receipt and returns the page height it needs. */
+function receipt_draw(Pdf $p, array $o, array $viewer, bool $staff): float
+{
+    $ink = [0.141, 0.071, 0.098];
+    $ink2 = [0.365, 0.282, 0.318];
+    $muted = [0.545, 0.467, 0.502];
+    $rose = [0.690, 0.165, 0.373];
+    $green = [0.106, 0.502, 0.282];
+    $amber = [0.604, 0.416, 0.055];
+    $red = [0.769, 0.184, 0.247];
+    $rule = [0.886, 0.835, 0.851];
+    $M = 30;
+    $R = $p->w - $M;
+    $CW = $R - $M;
+    $pay = $o['payment'];
+    $d = $o['delivery'];
+
+    // ── header: rose mark, name, café details; status on the right
+    $logo = json_decode((string) file_get_contents(ROOT_PATH . '/assets/pdf/logo.json'), true);
+    $p->drawing($logo['ops'], $M, 30, 38 / $logo['size']);
+    $p->text($M + 48, 50, setting('cafe_name', 'Passion'), 'serif', 20, $ink);
+    $p->text($M + 48, 64, 'La Rose Noire Foundation', 'regular', 8.5, $muted);
+
+    $parts = receipt_parts($o, $staff);
+    $cancelled = $parts['cancelled'];
+    $stLabel = $parts['status'];
+    $stColor = ['ok' => $green, 'muted' => $muted, 'warn' => $amber, 'bad' => $red][$parts['status_tone']];
+    $sw = $p->width($stLabel, 'bold', 8) + 16;
+    $p->rect($R - $sw, 34, $sw, 18, null, 9, $stColor, 1);
+    $p->text($R - $sw / 2, 46.5, $stLabel, 'bold', 8, $stColor, 'center');
+
+    $y = 92;
+    foreach (array_filter([setting('cafe_address'), trim(setting('cafe_phone') . '  ·  ' . setting('cafe_email'), ' ·')]) as $line) {
+        $p->text($M, $y, $line, 'regular', 8.5, $ink2);
+        $y += 12;
+    }
+    $y += 10;
+
+    // ── title
+    $p->text($M, $y + 14, $parts['title'], 'serif', 17, $ink);
+    $p->text($R, $y + 14, $o['order_number'], 'bold', 11, $rose, 'right');
+    $y += 30;
+    $p->line($M, $y, $R, $y, 0.8, $rule);
+    $y += 16;
+
+    // ── details: two columns of label / value
+    $rows = $parts['rows'];
     foreach ($rows as [$k, $v]) {
         $p->text($M, $y, $k, 'regular', 8.5, $muted);
         foreach ($p->wrap((string) $v, 'regular', 9, $CW - 78) as $i => $line) {
@@ -164,26 +202,7 @@ function receipt_draw(Pdf $p, array $o, array $viewer, bool $staff): float
     $y += 4;
 
     // ── payment
-    $box = [];
-    $box[] = ['Payment', method_label($pay)];
-    if ($pay && $pay['amount_tendered'] !== null) {
-        $box[] = ['Cash received', money($pay['amount_tendered'])];
-        $box[] = ['Change', money($pay['change_given'])];
-    }
-    if ($pay && $pay['paid_at']) {
-        $box[] = ['Paid on', fmt_datetime_full($pay['paid_at'])];
-    }
-    if ($pay && $pay['received_by']) {
-        $box[] = ['Received by', user_name((int) $pay['received_by'])];
-    }
-    if ($pay && $pay['paymongo_payment_id']) {
-        $box[] = ['Reference', $pay['paymongo_payment_id']];
-    }
-    if ($o['payment_status'] !== 'PAID' && !$cancelled && $o['payment_status'] !== 'REFUNDED') {
-        $box[] = ['To pay', $pay && $pay['payment_method'] === 'CASH'
-            ? ($o['order_type'] === 'DELIVERY' ? 'Cash to the runner on delivery' : 'Cash at the counter')
-            : 'Online payment not finished yet'];
-    }
+    $box = $parts['payment'];
     $bh = 16 + count($box) * 14;
     $p->rect($M, $y, $CW, $bh, [0.984, 0.965, 0.973], 6);
     $by = $y + 18;

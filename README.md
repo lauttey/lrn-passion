@@ -123,6 +123,24 @@ Without a key, the delivery step shows a list of Pampanga's 22 cities and towns 
 
 The map then centers on the café, lets customers search a place (Google's `PlaceAutocompleteElement`) or drop a pin, and refuses pins whose address is outside Pampanga. If Google rejects the key (wrong key, an API not enabled, or the site not in the key's allowed websites), the delivery step falls back to the town list and says why. A **Maps Demo Key** (no billing, for testing only) also works: if Google refuses the address lookup, the pin is checked against the Pampanga box instead, the nearest town is filled in, and the customer types the street and landmark. Before going live, switch to a normal key with billing.
 
+## Receipt e-mails (Gmail)
+
+When staff move an order to **Complete** (served, picked up or delivered), the customer gets the receipt by e-mail: a short summary with the PDF receipt attached, sent to the e-mail on their account. Walk-in POS orders have no account, so they get none. The e-mail is sent after the order is saved, so a failed e-mail never undoes the step; staff see a note, and the Activity Log records who it went to or why it didn't.
+
+1. On the café's Google account, turn on **2-Step Verification**, then create an app password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) (16 letters).
+2. Add to `connection/config_staging.php` (never to `config.php`, which goes to GitHub):
+   ```php
+   $MAIL_CONFIG['gmail_address'] = 'yourcafe@gmail.com';
+   $MAIL_CONFIG['app_password'] = 'abcd efgh ijkl mnop';
+   ```
+3. **Settings → Receipt e-mails** then shows the sending address, a switch to turn receipt e-mails off, and a **Send test** button. **Settings → Connections** shows Gmail as Connected.
+
+**Sign-up codes.** With Gmail set up, a new customer gets a 6-digit code by e-mail after filling in the sign-up form, and the account is only made once they enter it. The code works for 10 minutes and allows 5 wrong tries; a new one can be sent every 60 seconds (5 per sign-up). Nothing is saved until the code is right: the details wait in the session with the password already hashed. Without Gmail (the demo), sign-up makes the account straight away. Accounts made by admins on Manage Users don't need a code.
+
+The receipt e-mail is laid out like the PDF receipt (both use `receipt_parts()` in `includes/receipt.php`), with the logo from `assets/images/logo-mail.png`.
+
+PHP sends through `smtp.gmail.com` port 465 itself (`includes/mailer.php`, no library), checking Google's certificate against `connection/cacert.pem`. The network has to allow outgoing port 465. Gmail allows about 500 e-mails a day from a personal account.
+
 ## The La Rose Noire compound map
 
 The compound map is the aerial photo `assets/images/lrn-aerial.jpg` with two buildings, LRN 1 (the L-shaped building by the road) and LRN 2. Their clickable outlines are rows in `lrn_buildings`: `map_points` holds the outline as x,y pairs in percent of the photo, and `map_x`, `map_y`, `map_w`, `map_h` the box the map zooms to. The 21 rooms in `lrn_rooms` are **placeholders**: their pins (`pin_x`, `pin_y`, percent of the building's box) are placed at random inside each outline until the real floor plans arrive. Change them in `tools/seed.py` (`BUILDINGS`, `ROOMS`) and run `bash tools/build.sh`, or edit the tables in SQL Server. The café's building is a setting (Settings → Café details → Building) and is highlighted with a Passion marker on the home page's Visit section. The drawing is made by `lrn_map_svg()` in `components/ui.php` and `scripts/lrn-map.js`.

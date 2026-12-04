@@ -237,6 +237,9 @@ body.pub { background: var(--petal); }
 .auth-card { width: min(440px, 100%); display: flex; flex-direction: column; gap: 18px; }
 .auth-card h1 { font-size: 2rem; }
 .auth-card .form-grid { gap: 12px 14px; }
+.auth-card .code-input { font-size: 1.6rem; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: .5em; }
+.auth-card .code-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: -6px; }
+.auth-card .form-note { margin: 0; padding: 10px 12px; border-radius: 8px; background: #eef7f1; color: #1b6b3e; font-size: .9rem; }
 .auth-switch { font-size: var(--fs-14); color: var(--ink-2); }
 .pw-wrap { position: relative; }
 .pw-wrap .icon-btn { position: absolute; right: 4px; top: 3px; }

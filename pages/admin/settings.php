@@ -8,6 +8,8 @@ $openDays = cafe_open_weekdays();
 $v = fn ($k) => e((string) setting($k, ''));
 $on = fn ($k) => (int) setting($k, 1) ? ' checked' : '';
 $mapsKey = GOOGLE_MAPS_API_KEY !== '';
+require_once ROOT_PATH . '/includes/mailer.php';
+$mailOn = mail_ready();
 $payLive = paymongo_live();
 
 /** One row of the social links editor (also the template for new rows; scripts/pages/settings.js). */
@@ -117,11 +119,28 @@ require ROOT_PATH . '/components/app-start.php';
     </section>
 
     <section class="panel">
+        <div class="panel-head"><h2>Receipt e-mails</h2></div>
+        <div class="panel-body stack">
+            <label class="switch"><input type="checkbox" name="email_receipts_enabled" data-single<?= $on('email_receipts_enabled') ?>><span class="track"></span><span><strong>E-mail the receipt when an order is completed</strong> · to the e-mail on the customer's account, with the PDF attached</span></label>
+            <?php if ($mailOn): ?>
+            <p class="small muted">Sent from <strong><?= e(mail_from()) ?></strong>. Walk-in orders at the POS have no account, so they get no e-mail.</p>
+            <div class="row-wrap" style="gap:8px;align-items:flex-end">
+                <div class="field" style="margin:0;flex:1 1 260px;max-width:360px"><label for="s-test-mail">Send a test e-mail to</label><input class="input" id="s-test-mail" type="email" data-test-mail-to value="<?= e((string) ($me['email'] ?? '')) ?>" placeholder="you@example.com"></div>
+                <button type="button" class="btn btn-ghost btn-sm" data-test-mail><?= icon('send') ?>Send test</button>
+            </div>
+            <?php else: ?>
+            <p class="small muted">Gmail is not set up yet, so nothing is sent. Add the café's Gmail address and a Google app password to <code>connection/config_staging.php</code> (see <code>config_staging.example.php</code>).</p>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <section class="panel">
         <div class="panel-head"><h2>Connections</h2><span class="small muted">Set in <code>connection/config.php</code> or <code>config_staging.php</code></span></div>
         <div class="panel-body">
             <ul class="conn-list">
                 <li><span class="badge tone-<?= $mapsKey ? 'ok' : 'warn' ?>"><?= $mapsKey ? 'Connected' : 'Not set' ?></span><div><strong>Google Maps</strong><small><?= $mapsKey ? 'Live map, place search and the Pampanga check are on.' : 'Customers choose their town and type the address. Add GOOGLE_MAPS_API_KEY to turn on the live map.' ?></small></div></li>
                 <li><span class="badge tone-<?= $payLive ? 'ok' : 'warn' ?>"><?= $payLive ? 'Keys set' : 'Test mode' ?></span><div><strong>PayMongo</strong><small><?= $payLive ? 'Payments are confirmed by the PayMongo webhook at api/webhooks/paymongo.php.' : 'A stand-in checkout is used, so ordering works offline. Add your PayMongo keys and webhook secret to go live.' ?></small></div></li>
+                <li><span class="badge tone-<?= $mailOn ? 'ok' : 'warn' ?>"><?= $mailOn ? 'Connected' : 'Not set' ?></span><div><strong>Gmail</strong><small><?= $mailOn ? 'Receipts are e-mailed from ' . e(mail_from()) . '.' : 'No e-mails are sent. Add $MAIL_CONFIG (Gmail address and app password) to config_staging.php.' ?></small></div></li>
                 <li><span class="badge tone-info"><?= DATA_SOURCE === 'mssql' ? 'SQL Server' : 'Demo data' ?></span><div><strong>Database</strong><small><?= DATA_SOURCE === 'mssql' ? 'Reading and writing Microsoft SQL Server.' : 'Using the JSON demo data in data/. Run database/schema.sql and seed.sql, then set DATA_SOURCE to mssql.' ?></small></div></li>
             </ul>
         </div>
